@@ -73,6 +73,36 @@ static CefRefPtr<CefResourceHandler> createResponse(CefRefPtr<CefRequest> reques
     return new CefStreamResourceHandler(status, status == 200 ? "OK" : "Not Found", mimeType, header, stream);
 }
 
+// init-<track>.m4s or chunk-<track>-<number>.m4s. There is only one chunk of each track, it is
+// repeated with the time of the requested one.
+static std::string freeSegment(const std::string &path, const std::string &name) {
+    static const std::regex pattern("(init|chunk)-([01])(-([0-9]{1,6}))?\\.m4s");
+    // duration of the chunk in the timescale of the track: 96 pictures, 180 AAC frames
+    static const uint64_t duration[] = { 49152, 184320 };
+
+    std::smatch match;
+    if (!std::regex_match(name, match, pattern) || (match[1] == "chunk") != match[3].matched) {
+        return "";
+    }
+
+    std::string data = readFile((path + match[1].str() + "-" + match[2].str() + ".m4s").c_str());
+    if (match[1] == "init") {
+        return data;
+    }
+
+    // box: size, "tfdt", version 1 and flags, 64 bit time
+    size_t tfdt = data.find("tfdt");
+    uint64_t number = std::stoul(match[4].str());
+    if (tfdt == std::string::npos || data.size() < tfdt + 16 || data[tfdt + 4] != 1 || number == 0) {
+        return "";
+    }
+    uint64_t time = (number - 1) * duration[match[2] == "0" ? 0 : 1];
+    for (int i = 0; i < 8; ++i) {
+        data[tfdt + 8 + i] = (char) (time >> (56 - 8 * i));
+    }
+    return data;
+}
+
 // No shell: the parameters come from the page.
 static void runCommand(const std::string &command, const std::string &pageUrl, const std::string &title, const std::string &manifestUrl) {
     std::thread([=]() {
@@ -206,7 +236,5 @@ CefRefPtr<CefResourceHandler> DrmInterception::GetResourceHandler(CefRefPtr<CefB
         return createResponse(request, "text/plain", active ? "1" : "0");
     }
 
-    // only the segments beside the manifest
-    bool valid = endsWith(name, ".m4s") && name.find('/') == std::string::npos;
-    return createResponse(request, "video/mp4", valid ? readFile((staticPath + "/drm/" + name).c_str()) : "");
+    return createResponse(request, "video/mp4", freeSegment(staticPath + "/drm/", name));
 }
