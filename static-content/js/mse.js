@@ -969,6 +969,10 @@
         const started = ms._started;
         video._vdrMse = null;
         video._vdrMseUrl = null;
+        if (video._vdrMseSource) {
+            video._vdrMseSource._vdrMseVideo = null;
+            video._vdrMseSource = null;
+        }
         ms._close();
 
         if (started) {
@@ -1032,6 +1036,61 @@
             detach(this);
         }
         return nativeRemoveAttribute.apply(this, arguments);
+    };
+
+    // Players may add the URL as <source> element instead of setting src (Shaka, used by
+    // Joyn). The element is not inserted: the browser can't load the URL and would leave
+    // the media element without source, a play() before the first segment gets lost then.
+    function attachSource(video, node) {
+        if (!(node instanceof HTMLSourceElement)) {
+            return false;
+        }
+
+        const url = node.src;
+        const ms = objectUrls.get(url);
+        if (!ms) {
+            return false;
+        }
+
+        attach(video, ms, url);
+        if (mediaSourceOf(video) === ms) {
+            video._vdrMseSource = node;
+            node._vdrMseVideo = video;
+        }
+        return true;
+    }
+
+    const nativeAppendChild = Node.prototype.appendChild;
+    const nativeInsertBefore = Node.prototype.insertBefore;
+    const nativeRemoveChild = Node.prototype.removeChild;
+    const nativeAppend = Element.prototype.append;
+    const nativeRemove = Element.prototype.remove;
+
+    HTMLMediaElement.prototype.appendChild = function (node) {
+        return attachSource(this, node) ? node : nativeAppendChild.apply(this, arguments);
+    };
+
+    HTMLMediaElement.prototype.insertBefore = function (node) {
+        return attachSource(this, node) ? node : nativeInsertBefore.apply(this, arguments);
+    };
+
+    HTMLMediaElement.prototype.append = function (...nodes) {
+        nativeAppend.apply(this, nodes.filter((node) => !attachSource(this, node)));
+    };
+
+    HTMLMediaElement.prototype.removeChild = function (node) {
+        if (node && node._vdrMseVideo === this) {
+            detach(this);
+            return node;
+        }
+        return nativeRemoveChild.apply(this, arguments);
+    };
+
+    HTMLSourceElement.prototype.remove = function () {
+        if (this._vdrMseVideo) {
+            detach(this._vdrMseVideo);
+        }
+        nativeRemove.call(this);
     };
 
     URL.createObjectURL = function (object) {
