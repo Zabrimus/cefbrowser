@@ -13,6 +13,7 @@
 #include "trackinginterception.h"
 #include "statichandler.h"
 #include "mserequest.h"
+#include "drminterception.h"
 #include "include/base/cef_callback.h"
 #include "include/wrapper/cef_closure_task.h"
 
@@ -350,6 +351,12 @@ CefRefPtr<CefResourceRequestHandler> BrowserClient::GetResourceRequestHandler(Ce
     /* MSE segments of the page, never sent to the server */
     if (MseRequest::IsMseRequest(url)) {
         return new MseRequest(bParam);
+    }
+
+    /* videos with DRM */
+    if (browserOptions.drm && browserOptions.mse && (DrmInterception::IsInternal(url) || (!is_navigation && DrmInterception::IsManifest(request)))) {
+        auto mainFrame = browser ? browser->GetMainFrame() : nullptr;
+        return new DrmInterception(bParam.static_path, bParam.drm_command, mainFrame ? mainFrame->GetURL().ToString() : "", CurrentPageTitle());
     }
 
     bool blockThis = TrackingInterception::IsTracker(url);

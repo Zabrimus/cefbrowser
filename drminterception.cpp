@@ -1,0 +1,212 @@
+#include <algorithm>
+#include <chrono>
+#include <cstring>
+#include <mutex>
+#include <regex>
+#include <set>
+#include <spawn.h>
+#include <sys/wait.h>
+#include <thread>
+#include "cpr/cpr.h"
+#include "include/wrapper/cef_stream_resource_handler.h"
+#include "drminterception.h"
+#include "logger.h"
+#include "tools.h"
+
+#define DRM_PATH "/__vdrdrm__/"
+
+extern char **environ;
+
+using Clock = std::chrono::steady_clock;
+
+static std::mutex drmMutex;
+static std::set<std::string> clearManifests;    // a live stream loads its manifest every few seconds
+static std::string lastManifest;
+static Clock::time_point lastCommand;
+static Clock::time_point lastReplaced;
+
+// after this time the same video has been started again
+static const auto COMMAND_INTERVAL = std::chrono::seconds(10);
+
+// so long after the manifest the player may ask for the DRM system
+static const auto ACTIVE_TIME = std::chrono::seconds(60);
+
+static std::string withoutQuery(const std::string &url) {
+    return url.substr(0, url.find_first_of("?#"));
+}
+
+static std::string originOf(const std::string &url) {
+    size_t host = url.find("://");
+    return host == std::string::npos ? "" : url.substr(0, url.find('/', host + 3));
+}
+
+static CefRefPtr<CefResourceHandler> createResponse(CefRefPtr<CefRequest> request, const std::string &mimeType, std::string content) {
+    CefRequest::HeaderMap requestHeader;
+    request->GetHeaderMap(requestHeader);
+
+    // the player may send credentials, "*" is not allowed then
+    std::string origin;
+    for (const auto &h : requestHeader) {
+        std::string name = h.first.ToString();
+        std::transform(name.begin(), name.end(), name.begin(), ::tolower);
+        if (name == "origin") {
+            origin = h.second.ToString();
+        }
+    }
+    if (origin.empty()) {
+        origin = originOf(request->GetReferrerURL().ToString());
+    }
+
+    CefResponse::HeaderMap header;
+    header.insert(std::make_pair("Cache-Control", "no-store"));
+    header.insert(std::make_pair("Access-Control-Allow-Origin", origin.empty() ? "*" : origin));
+    if (!origin.empty()) {
+        header.insert(std::make_pair("Access-Control-Allow-Credentials", "true"));
+    }
+
+    int status = content.empty() ? 404 : 200;
+    if (content.empty()) {
+        content = "not found";
+    }
+
+    CefRefPtr<CefStreamReader> stream = CefStreamReader::CreateForData(content.data(), content.size());
+    return new CefStreamResourceHandler(status, status == 200 ? "OK" : "Not Found", mimeType, header, stream);
+}
+
+// No shell: the parameters come from the page.
+static void runCommand(const std::string &command, const std::string &pageUrl, const std::string &title, const std::string &manifestUrl) {
+    std::thread([=]() {
+        std::string args[] = { command, pageUrl, title, manifestUrl };
+        char *argv[] = { args[0].data(), args[1].data(), args[2].data(), args[3].data(), nullptr };
+
+        pid_t pid;
+        int err = posix_spawn(&pid, command.c_str(), nullptr, nullptr, argv, environ);
+        if (err != 0) {
+            ERROR("DRM: unable to start {}: {}", command, strerror(err));
+            return;
+        }
+
+        int status = 0;
+        if (waitpid(pid, &status, 0) == pid && status != 0) {
+            ERROR("DRM: {} failed, status {}", command, WIFEXITED(status) ? WEXITSTATUS(status) : -1);
+        }
+    }).detach();
+}
+
+bool DrmInterception::IsManifest(CefRefPtr<CefRequest> request) {
+    if (request->GetMethod() != "GET") {
+        return false;
+    }
+
+    std::string url = withoutQuery(request->GetURL().ToString());
+    if (!endsWith(url, ".mpd") || !(startsWith(url, "https://") || startsWith(url, "http://"))) {
+        return false;
+    }
+
+    std::lock_guard<std::mutex> lock(drmMutex);
+    return clearManifests.count(url) == 0;
+}
+
+bool DrmInterception::IsInternal(const std::string &url) {
+    return withoutQuery(url).find(DRM_PATH) != std::string::npos;
+}
+
+DrmInterception::DrmInterception(std::string staticPath, std::string command, std::string pageUrl, std::string pageTitle)
+        : staticPath(std::move(staticPath)), command(std::move(command)), pageUrl(std::move(pageUrl)), pageTitle(std::move(pageTitle)) {
+}
+
+CefResourceRequestHandler::ReturnValue DrmInterception::OnBeforeResourceLoad(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefRefPtr<CefRequest> request, CefRefPtr<CefCallback> callback) {
+    std::string url = request->GetURL().ToString();
+    if (IsInternal(url)) {
+        return RV_CONTINUE;
+    }
+
+    CefRequest::HeaderMap headers;
+    request->GetHeaderMap(headers);
+
+    // the download shall not block the IO thread
+    CefRefPtr<DrmInterception> self(this);
+    std::thread([self, url, headers, callback]() {
+        self->check(url, headers);
+        callback->Continue();
+    }).detach();
+
+    return RV_CONTINUE_ASYNC;
+}
+
+void DrmInterception::check(const std::string &url, const CefRequest::HeaderMap &headers) {
+    cpr::Header header;
+    for (const auto &h : headers) {
+        header[h.first.ToString()] = h.second.ToString();
+    }
+    header.erase("Accept-Encoding");
+    header.erase("Range");
+
+    cpr::Response response = cpr::Get(cpr::Url{url}, header, cpr::Timeout{10000}, cpr::VerifySsl{!ignoreCertificateErrors});
+    if (response.error.code != cpr::ErrorCode::OK || response.status_code != 200 || response.text.find("<MPD") == std::string::npos) {
+        // the player gets the error from the browser
+        DEBUG("DRM: unable to check the manifest, status {}", response.status_code);
+        return;
+    }
+
+    static const std::regex protection("<([A-Za-z0-9_]+:)?ContentProtection[\\s/>]");
+    std::string key = withoutQuery(url);
+
+    if (!std::regex_search(response.text, protection)) {
+        std::lock_guard<std::mutex> lock(drmMutex);
+        if (clearManifests.size() > 1000) {
+            clearManifests.clear();
+        }
+        clearManifests.insert(key);
+        return;
+    }
+
+    std::string free = readFile((staticPath + "/drm/video.mpd").c_str());
+    if (free.empty()) {
+        ERROR("DRM: {}/drm/video.mpd not found", staticPath);
+        return;
+    }
+    size_t base = free.find("@BASE@");
+    if (base != std::string::npos) {
+        free.replace(base, strlen("@BASE@"), originOf(url) + DRM_PATH);
+    }
+    manifest = free;
+
+    bool call;
+    {
+        std::lock_guard<std::mutex> lock(drmMutex);
+        auto now = Clock::now();
+        call = key != lastManifest || now - lastCommand > COMMAND_INTERVAL;
+        lastReplaced = now;
+        if (call) {
+            lastManifest = key;
+            lastCommand = now;
+        }
+    }
+
+    // the query of the manifest may contain a token, don't log it
+    INFO("DRM: {} is protected, use the free video{}", key, call ? " and call " + command : "");
+    if (call) {
+        runCommand(command, pageUrl, pageTitle, url);
+    }
+}
+
+CefRefPtr<CefResourceHandler> DrmInterception::GetResourceHandler(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefRefPtr<CefRequest> request) {
+    std::string url = withoutQuery(request->GetURL().ToString());
+
+    size_t path = url.find(DRM_PATH);
+    if (path == std::string::npos) {
+        return manifest.empty() ? nullptr : createResponse(request, "application/dash+xml", manifest);
+    }
+
+    std::string name = url.substr(path + strlen(DRM_PATH));
+    if (name == "active") {
+        std::lock_guard<std::mutex> lock(drmMutex);
+        bool active = lastReplaced != Clock::time_point{} && Clock::now() - lastReplaced < ACTIVE_TIME;
+        return createResponse(request, "text/plain", active ? "1" : "0");
+    }
+
+    // only the segments beside the manifest
+    bool valid = endsWith(name, ".m4s") && name.find('/') == std::string::npos;
+    return createResponse(request, "video/mp4", valid ? readFile((staticPath + "/drm/" + name).c_str()) : "");
+}

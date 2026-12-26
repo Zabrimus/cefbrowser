@@ -80,6 +80,12 @@ It's up to you to decide what you want to use and test ;)
          port (e.g. 9222). Disabled by default.
 -m / --measure Logs (level info) the time from a key to the frame at VDR
          and every 5 seconds statistics of the OSD transfer.
+-k / --drmcommand </path/to/command> VDR can't show videos with DRM. With this
+         option the application gets a free video with a hint instead, and the
+         command is called to open the video elsewhere, e.g. with Kodi on another
+         device. Its parameters are the url and the title of the page and the url
+         of the manifest. Works for DASH players with Media Source Extensions.
+         See config/kodi-drm.py for an example.
 ```
 
 ### Logging
