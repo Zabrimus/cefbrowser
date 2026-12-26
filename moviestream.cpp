@@ -108,8 +108,9 @@ void MovieStream::GetResponseHeaders(CefRefPtr<CefResponse> response, int64_t &r
     responseHeader.insert(std::make_pair("Vary", "Origin, Access-Control-Request-Headers"));
 
     // the element of the page may have the crossorigin attribute, the browser refuses the video
-    // without these headers then ("*" is not allowed with crossorigin="use-credentials")
-    if (origin.empty()) {
+    // without these headers then ("*" is not allowed with crossorigin="use-credentials").
+    // The request of a page without referrer has the origin "null", not the one of the page.
+    if (origin.empty() || origin == "null") {
         responseHeader.insert(std::make_pair("Access-Control-Allow-Origin", "*"));
     } else {
         responseHeader.insert(std::make_pair("Access-Control-Allow-Origin", origin));
