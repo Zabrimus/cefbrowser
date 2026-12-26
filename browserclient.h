@@ -109,6 +109,9 @@ private:
     void stopVdrVideo(uint64_t generation);
     void cancelStopVdrVideo();
 
+    // the page of the running video doesn't exist anymore
+    void videoPageLeft();
+
 private:
     int renderWidth;
     int renderHeight;
@@ -138,6 +141,11 @@ private:
     // a video has been stopped, but not yet its VDR player, UI thread only
     bool stopPending = false;
     uint64_t stopGeneration = 0;
+
+    // a page plays a video, UI thread only
+    bool videoRunning = false;
+    // the transcoder still sends the video of a left page
+    bool stopTranscoder = false;
 
 private:
     IMPLEMENT_REFCOUNTING(BrowserClient);

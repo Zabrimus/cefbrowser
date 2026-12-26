@@ -241,6 +241,9 @@ bool BrowserClient::OnProcessMessageReceived(CefRefPtr<CefBrowser> browser, CefR
             ERROR("BrowserClient::OnProcessMessageReceived: StartApp without channelId or appId");
         }
     } else if (message->GetName().ToString() == "VideoStopped") {
+        // the page has stopped the transcoder
+        videoRunning = false;
+        stopTranscoder = false;
         scheduleStopVdrVideo(STOP_VIDEO_DELAY);
         return true;
     } else if (message->GetName().ToString() == "VideoPrepare") {
@@ -255,6 +258,10 @@ bool BrowserClient::OnProcessMessageReceived(CefRefPtr<CefBrowser> browser, CefR
         return true;
     } else if (message->GetName().ToString() == "VideoStarted") {
         cancelStopVdrVideo();
+        videoRunning = true;
+        return true;
+    } else if (message->GetName().ToString() == "NewPage") {
+        videoPageLeft();
         return true;
     } else if (message->GetName().ToString() == "SetDirtyOSD") {
         browser->GetHost()->Invalidate(PET_VIEW);
@@ -277,12 +284,33 @@ void BrowserClient::stopVdrVideo(uint64_t generation) {
 
     DEBUG("BrowserClient::stopVdrVideo");
     stopPending = false;
+
+    if (stopTranscoder) {
+        stopTranscoder = false;
+        std::string reason = "the page has been left";
+        transcoderClient->Stop(streamId, reason);
+    }
+
     vdrClient->StopVideo();
 }
 
 void BrowserClient::cancelStopVdrVideo() {
     stopPending = false;
+    stopTranscoder = false;
     ++stopGeneration;
+}
+
+// The new page may start a video at once, and the transcoder replaces the stream then.
+// Stopping it here could hit the new one, so it is stopped together with the VDR player.
+void BrowserClient::videoPageLeft() {
+    if (!videoRunning) {
+        return;
+    }
+
+    DEBUG("BrowserClient::videoPageLeft: the video is still running");
+    videoRunning = false;
+    stopTranscoder = true;
+    scheduleStopVdrVideo(STOP_VIDEO_DELAY);
 }
 
 void BrowserClient::loadUrl(CefRefPtr<CefBrowser> browser, const std::string& url) {
@@ -293,6 +321,7 @@ void BrowserClient::loadUrl(CefRefPtr<CefBrowser> browser, const std::string& ur
     //  Es reicht, den Transcoder zu stoppen, obwohl selbst das muss nicht sein - denke ich - da der Transcoder das selbst managed.
 
     cancelStopVdrVideo();
+    videoRunning = false;
     vdrClient->StopVideo();
 
     std::string reason = "BrowserClient::loadUrl";
@@ -466,6 +495,7 @@ bool BrowserClient::OnBeforeBrowse(CefRefPtr<CefBrowser> browser, CefRefPtr<CefF
 
 void BrowserClient::OnRenderProcessTerminated(CefRefPtr<CefBrowser> browser, TerminationStatus status, int error_code, const CefString& error_string) {
     CRITICAL("[Crash] Render process terminated, errorcode: {}, error message: {}", error_code, error_string.ToString());
+    videoPageLeft();
 }
 
 static std::mutex pageTitleMutex;

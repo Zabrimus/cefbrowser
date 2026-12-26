@@ -20,8 +20,11 @@ static bool stopPending = false;        // render thread only
 static std::chrono::steady_clock::time_point stopTime;
 
 // The next video of a new page never takes over the player of the old page.
-void V8Handler::NewPage() {
+// The browser process stops a video which the old page has left running. The message
+// comes from here, because it has to arrive before those of the videos of the new page.
+void V8Handler::NewPage(CefRefPtr<CefFrame> frame) {
     stopPending = false;
+    frame->SendProcessMessage(PID_BROWSER, CefProcessMessage::Create("NewPage"));
 }
 
 // Before the requests to the transcoder, they may take a while. The stop must not
