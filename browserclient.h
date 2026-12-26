@@ -104,6 +104,11 @@ public:
 private:
     void loadUrl(CefRefPtr<CefBrowser> browser, const std::string& url);
 
+    // stops the VDR player later, a following call or cancelStopVdrVideo() replaces this one
+    void scheduleStopVdrVideo(int delayMs);
+    void stopVdrVideo(uint64_t generation);
+    void cancelStopVdrVideo();
+
 private:
     int renderWidth;
     int renderHeight;
@@ -129,6 +134,10 @@ private:
 
     // when the application last started another one (createApplication), UI thread only
     std::chrono::steady_clock::time_point appStarted{};
+
+    // a video has been stopped, but not yet its VDR player, UI thread only
+    bool stopPending = false;
+    uint64_t stopGeneration = 0;
 
 private:
     IMPLEMENT_REFCOUNTING(BrowserClient);

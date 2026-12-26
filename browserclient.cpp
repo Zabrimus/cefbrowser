@@ -13,9 +13,18 @@
 #include "trackinginterception.h"
 #include "statichandler.h"
 #include "mserequest.h"
+#include "include/base/cef_callback.h"
+#include "include/wrapper/cef_closure_task.h"
 
 #define QOI_IMPLEMENTATION
 #include "qoi.h"
+
+// a new video in this time takes over the VDR player of the stopped one (V8Handler)
+#define STOP_VIDEO_DELAY 5000
+
+// The new video is requested from the transcoder. If the page is left meanwhile,
+// nobody reports the result.
+#define PREPARE_VIDEO_TIMEOUT 60000
 
 #define ONPAINT_MEASURE_TIME 0
 
@@ -231,11 +240,49 @@ bool BrowserClient::OnProcessMessageReceived(CefRefPtr<CefBrowser> browser, CefR
         } else {
             ERROR("BrowserClient::OnProcessMessageReceived: StartApp without channelId or appId");
         }
+    } else if (message->GetName().ToString() == "VideoStopped") {
+        scheduleStopVdrVideo(STOP_VIDEO_DELAY);
+        return true;
+    } else if (message->GetName().ToString() == "VideoPrepare") {
+        if (stopPending) {
+            scheduleStopVdrVideo(PREPARE_VIDEO_TIMEOUT);
+        }
+        return true;
+    } else if (message->GetName().ToString() == "VideoFailed") {
+        if (stopPending) {
+            scheduleStopVdrVideo(STOP_VIDEO_DELAY);
+        }
+        return true;
+    } else if (message->GetName().ToString() == "VideoStarted") {
+        cancelStopVdrVideo();
+        return true;
     } else if (message->GetName().ToString() == "SetDirtyOSD") {
         browser->GetHost()->Invalidate(PET_VIEW);
     }
 
     return false;
+}
+
+// The page may be left while the time runs, and its renderer process ends with it.
+// So the browser process waits.
+void BrowserClient::scheduleStopVdrVideo(int delayMs) {
+    stopPending = true;
+    CefPostDelayedTask(TID_UI, base::BindOnce(&BrowserClient::stopVdrVideo, CefRefPtr<BrowserClient>(this), ++stopGeneration), delayMs);
+}
+
+void BrowserClient::stopVdrVideo(uint64_t generation) {
+    if (!stopPending || generation != stopGeneration) {
+        return;
+    }
+
+    DEBUG("BrowserClient::stopVdrVideo");
+    stopPending = false;
+    vdrClient->StopVideo();
+}
+
+void BrowserClient::cancelStopVdrVideo() {
+    stopPending = false;
+    ++stopGeneration;
 }
 
 void BrowserClient::loadUrl(CefRefPtr<CefBrowser> browser, const std::string& url) {
@@ -245,6 +292,7 @@ void BrowserClient::loadUrl(CefRefPtr<CefBrowser> browser, const std::string& ur
     //  Bei manchen Seiten (z.B. ARD/Tagesschau) ist bei einem Wechsel des Videos innerhalb Seite kein StopVideo/Videofullscreen nötig.
     //  Es reicht, den Transcoder zu stoppen, obwohl selbst das muss nicht sein - denke ich - da der Transcoder das selbst managed.
 
+    cancelStopVdrVideo();
     vdrClient->StopVideo();
 
     std::string reason = "BrowserClient::loadUrl";

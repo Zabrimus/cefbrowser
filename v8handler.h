@@ -11,6 +11,9 @@ public:
     V8Handler(BrowserParameter bParam);
     ~V8Handler();
 
+    // a new page is loaded in this process
+    static void NewPage();
+
     bool Execute(const CefString& name, CefRefPtr<CefV8Value> object, const CefV8ValueList& arguments, CefRefPtr<CefV8Value>& retval, CefString& exception) override;
 
 private:
@@ -26,7 +29,8 @@ private:
     void sendMessageToProcess(std::string message, std::string parameter);
     void sendMessageToProcess(std::string message, std::vector<std::string>& parameter);
 
-    void stopVdrVideo(uint64_t generation);
+    bool prepareVideo();
+    void videoFailed();
     void startVdrVideo(bool mse, bool playerReset);
 
     IMPLEMENT_REFCOUNTING(V8Handler);

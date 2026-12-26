@@ -258,6 +258,10 @@ void BrowserApp::OnContextCreated(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFr
     CefRefPtr<CefV8Value> object = context->GetGlobal();
     handler = new V8Handler(bParameter);
 
+    if (frame->IsMain()) {
+        V8Handler::NewPage();
+    }
+
     CefRefPtr<CefV8Value> streamVideo = CefV8Value::CreateFunction("StreamVideo", handler);
     object->SetValue("cefStreamVideo", streamVideo, V8_PROPERTY_ATTRIBUTE_NONE);
 
