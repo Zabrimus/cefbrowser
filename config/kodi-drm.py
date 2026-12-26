@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 # Example for cefbrowser --drmcommand: opens a video with DRM in Kodi on another device.
 #
-# Called with: <url of the page> <title of the page> <url of the manifest>
+# Called with: <url of the page> <title of the page> <url of the manifest> <length in seconds>
+# The length is empty if it is unknown, e.g. for a live stream.
 #
 # In Kodi: Settings / Services / Control / Allow remote control via HTTP. A video needs an
 # add-on of the broadcaster, which logs in and gets the licence itself. The url of the
@@ -37,6 +38,8 @@ def call(method, params):
 
 def main():
     page, title = sys.argv[1], sys.argv[2]
+    duration = sys.argv[4] if len(sys.argv) > 4 else ""
+    print("Length: ", duration, "seconds")
     call("GUI.ShowNotification", {"title": "VDR", "message": title or "Video", "displaytime": 10000})
 
     for expression, target in TARGETS:

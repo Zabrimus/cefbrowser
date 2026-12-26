@@ -83,8 +83,9 @@ It's up to you to decide what you want to use and test ;)
 -k / --drmcommand </path/to/command> VDR can't show videos with DRM. With this
          option the application gets a free video with a hint instead, and the
          command is called to open the video elsewhere, e.g. with Kodi on another
-         device. Its parameters are the url and the title of the page and the url
-         of the manifest. Works for DASH players with Media Source Extensions.
+         device. Its parameters are the url and the title of the page, the url
+         of the manifest and the length of the video in seconds (empty if unknown).
+         Works for DASH players with Media Source Extensions.
          See config/kodi-drm.py for an example.
 ```
 

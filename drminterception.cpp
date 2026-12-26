@@ -108,11 +108,54 @@ static std::string freeSegment(const std::string &path, const std::string &name)
     return data;
 }
 
+// Length of the video in seconds, empty if the manifest doesn't contain it, e.g. for a live stream.
+static std::string durationOf(const std::string &manifest) {
+    // no regex for the manifest, a very long element would exhaust the stack
+    static const std::string name = "mediaPresentationDuration";
+    static const char *space = " \t\r\n";
+
+    size_t start = manifest.find("<MPD");
+    size_t end = manifest.find('>', start);
+    size_t pos = manifest.find(name, start);
+    if (start == std::string::npos || end == std::string::npos || pos == std::string::npos || pos > end) {
+        return "";
+    }
+    pos = manifest.find_first_not_of(space, pos + name.length());
+    if (pos == std::string::npos || manifest[pos] != '=') {
+        return "";
+    }
+    pos = manifest.find_first_not_of(space, pos + 1);
+    if (pos == std::string::npos || (manifest[pos] != '"' && manifest[pos] != '\'')) {
+        return "";
+    }
+    size_t close = manifest.find(manifest[pos], pos + 1);
+    if (close == std::string::npos || close > end || close - pos > 64) {
+        return "";
+    }
+    std::string text = manifest.substr(pos + 1, close - pos - 1);
+
+    // years and months have no fixed length, only 0 is possible
+    static const std::regex pattern("P(?:0+Y)?(?:0+M)?(?:([0-9]{1,6})D)?(?:T(?:([0-9]{1,9})H)?(?:([0-9]{1,9})M)?(?:([0-9]{1,9})(?:\\.[0-9]*)?S)?)?");
+    std::smatch match;
+    if (!std::regex_match(text, match, pattern)) {
+        return "";
+    }
+
+    static const uint64_t factor[] = { 86400, 3600, 60, 1 };
+    uint64_t seconds = 0;
+    for (int i = 0; i < 4; ++i) {
+        if (match[i + 1].matched) {
+            seconds += std::stoull(match[i + 1].str()) * factor[i];
+        }
+    }
+    return seconds == 0 ? "" : std::to_string(seconds);
+}
+
 // No shell: the parameters come from the page.
-static void runCommand(const std::string &command, const std::string &pageUrl, const std::string &title, const std::string &manifestUrl) {
+static void runCommand(const std::string &command, const std::string &pageUrl, const std::string &title, const std::string &manifestUrl, const std::string &duration) {
     std::thread([=]() {
-        std::string args[] = { command, pageUrl, title, manifestUrl };
-        char *argv[] = { args[0].data(), args[1].data(), args[2].data(), args[3].data(), nullptr };
+        std::string args[] = { command, pageUrl, title, manifestUrl, duration };
+        char *argv[] = { args[0].data(), args[1].data(), args[2].data(), args[3].data(), args[4].data(), nullptr };
 
         pid_t pid;
         int err = posix_spawn(&pid, command.c_str(), nullptr, nullptr, argv, environ);
@@ -220,9 +263,10 @@ void DrmInterception::check(const std::string &url, const CefRequest::HeaderMap 
     }
 
     // the query of the manifest may contain a token, don't log it
-    INFO("DRM: {} is protected, use the free video{}", key, call ? " and call " + command : "");
+    std::string duration = durationOf(response.text);
+    INFO("DRM: {} is protected, length {}, use the free video{}", key, duration.empty() ? "unknown" : duration + " s", call ? " and call " + command : "");
     if (call) {
-        runCommand(command, pageUrl, pageTitle, url);
+        runCommand(command, pageUrl, pageTitle, url, duration);
     }
 }
 
