@@ -15,6 +15,9 @@
     const MSE_PATH = '/__vdrmse__/';
     const SUPPORTED_CODECS = /^(avc1|avc3|hev1|hvc1|mp4a|ac-3|ec-3)(\.|$)/i;
     const RANGE_GAP = 0.1;      // ranges closer than this are merged (seconds)
+    const STALE_MARGIN = 1;     // distance of the stale ranges to the seek position (seconds)
+    const START_GAP = 1;        // audio and video of a segment start at most this far apart (seconds)
+    const NUDGE = 0.5;          // shorter seeks are attempts of the player to get over a stall (seconds)
     const RETRY_DELAY = 500;    // the transcoder buffer is full (ms)
 
     const log = (msg) => console.log('[mse] ' + msg);
@@ -331,6 +334,7 @@
             this._type = type;
             this._index = index;
             this._ranges = [];
+            this._stale = false;       // the ranges are from before a seek, the data is gone
             this._times = new Mp4Times();
             this._updating = false;
             this._abortCount = 0;
@@ -398,6 +402,10 @@
             ms._send('append/' + this._index, bytes, generation).then((ok) => {
                 if (ok && span && generation === ms._generation) {
                     const offset = this.timestampOffset || 0;
+                    if (this._stale) {
+                        this._stale = false;
+                        this._ranges = [];
+                    }
                     this._ranges = addRange(this._ranges, span[0] + offset, span[1] + offset);
                     ms._segmentAppended(this, span[2] + offset);
                 }
@@ -419,6 +427,16 @@
                 fire(this, ok ? 'update' : 'error');
                 fire(this, 'updateend');
             }, 0);
+        }
+
+        // A seek drops all data, but the player has to notice that: Shaka loads on from the
+        // old position if nothing at all is buffered anymore. Keep the ranges on one side of
+        // the new position until the player removes them or appends the first new segment.
+        _seekTo(time) {
+            const before = removeRange(this._ranges, time - STALE_MARGIN, Infinity);
+            this._ranges = before.length ? before : removeRange(this._ranges, 0, time + STALE_MARGIN);
+            this._stale = true;
+            this._times.pending = null;
         }
 
         remove(start, end) {
@@ -622,7 +640,7 @@
         _bufferedEnd() {
             let end = 0;
             for (const sb of this._buffers) {
-                if (sb._ranges.length) {
+                if (sb._ranges.length && !sb._stale) {
                     end = Math.max(end, sb._ranges[sb._ranges.length - 1][1]);
                 }
             }
@@ -632,9 +650,24 @@
         _buffered() {
             let ranges = null;
             for (const sb of this._buffers) {
-                ranges = ranges === null ? sb._ranges : intersectRanges(ranges, sb._ranges);
+                const r = sb._stale ? [] : sb._ranges;
+                ranges = ranges === null ? r : intersectRanges(ranges, r);
             }
             return ranges || [];
+        }
+
+        // the position of VDR in seconds
+        _position() {
+            const position = this._video._vdrStatus ? this._video._vdrStatus.position() : -1;
+            if (position < 0) {
+                return this._time;
+            }
+
+            // The audio of the first segment may start later than its video. A position
+            // before the buffered range is a gap for the player, it would seek.
+            const time = position / 1000;
+            const ranges = this._buffered();
+            return ranges.length && time < ranges[0][0] && ranges[0][0] - time < START_GAP ? ranges[0][0] : time;
         }
 
         _positionBuffer() {
@@ -751,8 +784,15 @@
             // in the sent data or its first segment follows
             const status = video._vdrStatus;
             const sb = this._positionBuffer();
-            if (status && status.elapsed < 0 && sb &&
+            if (status && status.elapsed < 0 && sb && !sb._stale &&
                 (sb._ranges.length === 0 || sb._ranges.some((r) => time >= r[0] - RANGE_GAP && time < r[1]))) {
+                return;
+            }
+
+            // The player pushes a stalled video a little. VDR plays on by itself, a reset
+            // would only throw the data away and start at an earlier segment.
+            if (status && status.elapsed >= 0 && Math.abs(time - this._position()) < NUDGE &&
+                this._buffered().some((r) => time >= r[0] && time < r[1])) {
                 return;
             }
 
@@ -761,8 +801,7 @@
             this._generation++;
             this._needBase = true;
             for (const b of this._buffers) {
-                b._ranges = [];
-                b._times.pending = null;
+                b._seekTo(time);
             }
 
             video._vdrEnded = false;
@@ -837,8 +876,7 @@
                 if (!ms) {
                     return nativeCurrentTime.get.call(this);
                 }
-                const position = this._vdrStatus ? this._vdrStatus.position() : -1;
-                return position >= 0 ? position / 1000 : ms._time;
+                return ms._position();
             },
             set(value) {
                 const ms = mediaSourceOf(this);
