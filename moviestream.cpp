@@ -19,6 +19,8 @@ bool MovieStream::Open(CefRefPtr<CefRequest> request, bool& handle_request, CefR
 
     VideoType input;
 
+    origin = request->GetHeaderByName("Origin").ToString();
+
     // special case: overwrite the video url and get a fake movie
     if (request->GetURL().ToString().find("_muted_onl") != std::string::npos) {
         input.filename = "fake-video.webm";
@@ -104,6 +106,15 @@ void MovieStream::GetResponseHeaders(CefRefPtr<CefResponse> response, int64_t &r
     responseHeader.insert(std::make_pair("Accept-Ranges", "bytes"));
     responseHeader.insert(std::make_pair("Content-Length", std::to_string(length)));
     responseHeader.insert(std::make_pair("Vary", "Origin, Access-Control-Request-Headers"));
+
+    // the element of the page may have the crossorigin attribute, the browser refuses the video
+    // without these headers then ("*" is not allowed with crossorigin="use-credentials")
+    if (origin.empty()) {
+        responseHeader.insert(std::make_pair("Access-Control-Allow-Origin", "*"));
+    } else {
+        responseHeader.insert(std::make_pair("Access-Control-Allow-Origin", origin));
+        responseHeader.insert(std::make_pair("Access-Control-Allow-Credentials", "true"));
+    }
 
     response->SetHeaderMap(responseHeader);
 

@@ -40,6 +40,7 @@ private:
     bool is_range_request;
     size_t download_total;
     std::string download_data;
+    std::string origin;     // of the page, empty if the request has none
     TranscoderClient *transcoderClient;
 
 private:
