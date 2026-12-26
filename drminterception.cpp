@@ -57,6 +57,11 @@ static CefRefPtr<CefResourceHandler> createResponse(CefRefPtr<CefRequest> reques
         origin = originOf(request->GetReferrerURL().ToString());
     }
 
+    // a page without referrer, it isn't the origin of the page
+    if (origin == "null") {
+        origin.clear();
+    }
+
     CefResponse::HeaderMap header;
     header.insert(std::make_pair("Cache-Control", "no-store"));
     header.insert(std::make_pair("Access-Control-Allow-Origin", origin.empty() ? "*" : origin));
