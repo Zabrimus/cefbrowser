@@ -30,10 +30,17 @@ SVDRPSEND = "/usr/local/bin/svdrpsend"
 CLEAR_OSD = "/usr/local/bin/ClearOSD.sh"
 LOCK = "/tmp/joyn-kodi.lock"
 KODI = ("127.0.0.1", 9090)
+AVMUTE = "/sys/class/amhdmitx/amhdmitx0/avmute"
 
 START_KODI = 60     # seconds until Kodi answers
 START_VIDEO = 60    # seconds until the video plays, the add-on loads the licence before
 STOPPED = 2         # seconds without a video: it has been stopped, not only changed
+POLL = 0.2          # seconds between two questions to Kodi
+DARK = 45           # seconds the screen stays dark at most, afterwards the user sees what Kodi does
+
+# dialogs of Kodi which wait for the user: yes/no, keyboard, numbers (PIN), settings, info and text
+# of an add-on, keyboard for touch, selection, ok. Not the ones which only show progress.
+DIALOGS = {10100, 10103, 10109, 10140, 10146, 10147, 10156, 12000, 12002}
 
 
 class KodiGone(Exception):
@@ -54,6 +61,48 @@ def run(*command):
     if result.returncode != 0:
         log(f"{' '.join(command)}: status {result.returncode}, {result.stdout.strip()}")
     return result.returncode == 0
+
+
+class Screen:
+    """Black picture and no sound at the HDMI output, hides the user interface of Kodi. The video
+    mode doesn't change. Does nothing if the device has no such switch."""
+
+    def __init__(self):
+        self.off = False
+        self.end = 0
+        self.last = 0
+
+    def write(self, *values):
+        if not os.path.exists(AVMUTE):
+            return
+        try:
+            for value in values:
+                with open(AVMUTE, "w") as file:
+                    file.write(value)
+        except OSError as error:
+            log(f"{AVMUTE}: {error}")
+
+    def dark(self, restart=False):
+        now = time.monotonic()
+        if restart or not self.off:
+            self.off = True
+            self.end = now + DARK
+        elif now > self.end:
+            if self.last:
+                self.last = 0
+                self.write("-1", "r-1")
+            return
+        elif now - self.last < 1:
+            return
+        # again and again: a change of the video mode switches the picture on
+        self.last = now
+        self.write("1")
+
+    def show(self):
+        if self.off:
+            self.off = False
+            # the driver has two switches, the picture comes back if both are off
+            self.write("-1", "r-1")
 
 
 class Kodi:
@@ -98,42 +147,76 @@ class Kodi:
             self.data += data.decode(errors="replace")
 
     def playing(self):
-        return any(p["type"] == "video" for p in self.call("Player.GetActivePlayers"))
+        """seconds of the video, None: no video"""
+        for player in self.call("Player.GetActivePlayers"):
+            if player["type"] == "video":
+                try:
+                    now = self.call("Player.GetProperties", {"playerid": player["playerid"], "properties": ["time"]})
+                    return now["time"]["hours"] * 3600 + now["time"]["minutes"] * 60 + now["time"]["seconds"] + \
+                        now["time"]["milliseconds"] / 1000
+                except RuntimeError:
+                    # stopped in the meantime
+                    return None
+        return None
+
+    def window(self):
+        return self.call("GUI.GetProperties", {"properties": ["currentwindow"]})["currentwindow"].get("id", 0)
+
+    def dark(self, screen):
+        # e.g. the PIN of Joyn: the user must see the question
+        if self.window() in DIALOGS:
+            screen.show()
+        else:
+            screen.dark()
 
 
-def connect():
+def connect(screen):
     end = time.monotonic() + START_KODI
     while time.monotonic() < end:
+        screen.dark()
         try:
             kodi = Kodi()
             # not before the user interface is there, 0: no window
-            window = kodi.call("GUI.GetProperties", {"properties": ["currentwindow"]})
-            if window["currentwindow"].get("id", 0) != 0:
+            if kodi.window() != 0:
                 return kodi
         except (OSError, KodiGone, RuntimeError):
             pass
-        time.sleep(0.5)
+        time.sleep(POLL)
     raise RuntimeError("Kodi doesn't answer")
 
 
-def play(video):
+def play(video, screen):
     query = urlencode({"mode": "play_video", "stream_type": "VOD", "video_id": video, "client_data": "{}"})
-    kodi = connect()
+    kodi = connect(screen)
     log(f"play {video}")
     kodi.call("Player.Open", {"item": {"file": "plugin://plugin.video.joyn/?" + query}})
 
     end = time.monotonic() + START_VIDEO
-    while not kodi.playing():
+    while kodi.playing() is None:
         if time.monotonic() > end:
             raise RuntimeError("the video doesn't start, see the log of Kodi")
-        time.sleep(0.5)
+        kodi.dark(screen)
+        time.sleep(POLL)
     log("the video plays")
 
-    last = time.monotonic()
+    begin = last = time.monotonic()
+    first = None
     while time.monotonic() - last < STOPPED:
-        time.sleep(0.5)
-        if kodi.playing():
+        position = kodi.playing()
+        if position is None:
+            kodi.dark(screen)
+            begin = time.monotonic()
+            first = None
+        else:
             last = time.monotonic()
+            if first is None:
+                first = position
+            # the player is there some time before the first picture
+            if position != first or last - begin > 5:
+                screen.show()
+            else:
+                kodi.dark(screen)
+        time.sleep(POLL)
     log("the video has been stopped")
 
 
@@ -181,14 +264,16 @@ def main():
         signal.signal(number, lambda *_: sys.exit(1))
 
     error = ""
+    screen = Screen()
     try:
+        screen.dark()
         run(SVDRPSEND, "PLUG", "web", "HIDE")
         run(switch, "detach")
         run(CLEAR_OSD)
         run("systemctl", "unmask", "kodi")
         if not run("systemctl", "start", "kodi"):
             raise RuntimeError("Kodi doesn't start")
-        play(video)
+        play(video, screen)
     except KodiGone:
         log("Kodi has been closed")
     except (OSError, RuntimeError, KeyError) as e:
@@ -198,10 +283,12 @@ def main():
         # nothing may interrupt the way back
         for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
             signal.signal(number, signal.SIG_IGN)
+        screen.dark(restart=True)
         run("systemctl", "stop", "kodi")
         run(CLEAR_OSD)
         run(switch, "attach")
         run(SVDRPSEND, "PLUG", "web", "SHOW")
+        screen.show()
         if error:
             message("Joyn: " + error)
 
