@@ -141,8 +141,16 @@ reboot
 
 - Choose a channel in VDR and goto Menu/Web. Wait or press directly the red button.
 
-joyn
+## joyn
+DRM Videos will be played in Kodi, Non-DRM Videos in VDR as usual.
+(currently tested only in CoreELEC-22 with an odroid N2+)
+
 - Start Kodi
 - Install kodinerds repository (https://repo.kodinerds.net/) in Kodi.
 - Install joyn Addon from kodinerds repository.
 - Start a video in joyn to install/configure widevine
+- Many videos needs a registration in Joyn. This needs to be done twice: 
+  in cefbrowser and also in Kodi
+
+### Pitfalls:
+- The useragent.ini could contain a too old useragent. Then joyn will not be available.
