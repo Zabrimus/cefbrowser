@@ -43,10 +43,6 @@ std::string PageModifier::injectAll(std::string_view source) {
     std::string result = std::string{source};
 
     std::vector<std::string> preJs = {"simple-tinyduration.js", "mutation-summary.js", "init.js", "keyhandler.js" };
-    // the last one runs first: drm.js uses the functions of mse.js
-    if (browserOptions.mse && browserOptions.drm) {
-        preJs.push_back("drm.js");
-    }
     if (browserOptions.mse) {
         preJs.push_back("mse.js");
     }

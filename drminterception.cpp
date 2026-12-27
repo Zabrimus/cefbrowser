@@ -1,4 +1,3 @@
-#include <algorithm>
 #include <chrono>
 #include <cstring>
 #include <mutex>
@@ -10,12 +9,9 @@
 #include "cpr/cpr.h"
 #include "include/base/cef_callback.h"
 #include "include/wrapper/cef_closure_task.h"
-#include "include/wrapper/cef_stream_resource_handler.h"
 #include "drminterception.h"
 #include "logger.h"
 #include "tools.h"
-
-#define DRM_PATH "/__vdrdrm__/"
 
 extern char **environ;
 
@@ -25,13 +21,9 @@ static std::mutex drmMutex;
 static std::set<std::string> clearManifests;    // a live stream loads its manifest every few seconds
 static std::string lastManifest;
 static Clock::time_point lastCommand;
-static Clock::time_point lastReplaced;
 
 // after this time the same video has been started again
 static const auto COMMAND_INTERVAL = std::chrono::seconds(10);
-
-// so long after the manifest the player may ask for the DRM system
-static const auto ACTIVE_TIME = std::chrono::seconds(60);
 
 // The player asks for the manifest until the application has left it. An error in the
 // meantime would be shown by the application.
@@ -51,74 +43,6 @@ static std::string withoutQuery(const std::string &url) {
 static std::string originOf(const std::string &url) {
     size_t host = url.find("://");
     return host == std::string::npos ? "" : url.substr(0, url.find('/', host + 3));
-}
-
-static CefRefPtr<CefResourceHandler> createResponse(CefRefPtr<CefRequest> request, const std::string &mimeType, std::string content) {
-    CefRequest::HeaderMap requestHeader;
-    request->GetHeaderMap(requestHeader);
-
-    // the player may send credentials, "*" is not allowed then
-    std::string origin;
-    for (const auto &h : requestHeader) {
-        std::string name = h.first.ToString();
-        std::transform(name.begin(), name.end(), name.begin(), ::tolower);
-        if (name == "origin") {
-            origin = h.second.ToString();
-        }
-    }
-    if (origin.empty()) {
-        origin = originOf(request->GetReferrerURL().ToString());
-    }
-
-    // a page without referrer, it isn't the origin of the page
-    if (origin == "null") {
-        origin.clear();
-    }
-
-    CefResponse::HeaderMap header;
-    header.insert(std::make_pair("Cache-Control", "no-store"));
-    header.insert(std::make_pair("Access-Control-Allow-Origin", origin.empty() ? "*" : origin));
-    if (!origin.empty()) {
-        header.insert(std::make_pair("Access-Control-Allow-Credentials", "true"));
-    }
-
-    int status = content.empty() ? 404 : 200;
-    if (content.empty()) {
-        content = "not found";
-    }
-
-    CefRefPtr<CefStreamReader> stream = CefStreamReader::CreateForData(content.data(), content.size());
-    return new CefStreamResourceHandler(status, status == 200 ? "OK" : "Not Found", mimeType, header, stream);
-}
-
-// init-<track>.m4s or chunk-<track>-<number>.m4s. There is only one chunk of each track, it is
-// repeated with the time of the requested one.
-static std::string freeSegment(const std::string &path, const std::string &name) {
-    static const std::regex pattern("(init|chunk)-([01])(-([0-9]{1,6}))?\\.m4s");
-    // duration of the chunk in the timescale of the track: 96 pictures, 180 AAC frames
-    static const uint64_t duration[] = { 49152, 184320 };
-
-    std::smatch match;
-    if (!std::regex_match(name, match, pattern) || (match[1] == "chunk") != match[3].matched) {
-        return "";
-    }
-
-    std::string data = readFile((path + match[1].str() + "-" + match[2].str() + ".m4s").c_str());
-    if (match[1] == "init") {
-        return data;
-    }
-
-    // box: size, "tfdt", version 1 and flags, 64 bit time
-    size_t tfdt = data.find("tfdt");
-    uint64_t number = std::stoul(match[4].str());
-    if (tfdt == std::string::npos || data.size() < tfdt + 16 || data[tfdt + 4] != 1 || number == 0) {
-        return "";
-    }
-    uint64_t time = (number - 1) * duration[match[2] == "0" ? 0 : 1];
-    for (int i = 0; i < 8; ++i) {
-        data[tfdt + 8 + i] = (char) (time >> (56 - 8 * i));
-    }
-    return data;
 }
 
 // Length of the video in seconds, empty if the manifest doesn't contain it, e.g. for a live stream.
@@ -198,10 +122,6 @@ bool DrmInterception::IsManifest(CefRefPtr<CefRequest> request) {
     return clearManifests.count(url) == 0;
 }
 
-bool DrmInterception::IsInternal(const std::string &url) {
-    return withoutQuery(url).find(DRM_PATH) != std::string::npos;
-}
-
 bool DrmInterception::IsJoynVideo(const std::string &pageUrl, const std::string &url) {
     std::string origin = originOf(pageUrl);
     if (!endsWith(origin, ".joyn.de") || pageUrl.find("player/") == std::string::npos) {
@@ -214,15 +134,12 @@ bool DrmInterception::IsJoynVideo(const std::string &pageUrl, const std::string 
     return path.length() < 1000 && std::regex_search(path, id);
 }
 
-DrmInterception::DrmInterception(std::string staticPath, std::string command, std::string pageUrl, std::string pageTitle, bool leavePlayer)
-        : staticPath(std::move(staticPath)), command(std::move(command)), pageUrl(std::move(pageUrl)), pageTitle(std::move(pageTitle)), leavePlayer(leavePlayer) {
+DrmInterception::DrmInterception(std::string command, std::string pageUrl, std::string pageTitle)
+        : command(std::move(command)), pageUrl(std::move(pageUrl)), pageTitle(std::move(pageTitle)) {
 }
 
 CefResourceRequestHandler::ReturnValue DrmInterception::OnBeforeResourceLoad(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefRefPtr<CefRequest> request, CefRefPtr<CefCallback> callback) {
     std::string url = request->GetURL().ToString();
-    if (IsInternal(url)) {
-        return RV_CONTINUE;
-    }
 
     CefRequest::HeaderMap headers;
     request->GetHeaderMap(headers);
@@ -276,29 +193,13 @@ void DrmInterception::check(const std::string &url, const CefRequest::HeaderMap 
         return;
     }
 
-    if (leavePlayer) {
-        leave = true;
-    } else {
-        std::string free = readFile((staticPath + "/drm/video.mpd").c_str());
-        if (free.empty()) {
-            ERROR("DRM: {}/drm/video.mpd not found", staticPath);
-            return;
-        }
-        size_t base = free.find("@BASE@");
-        if (base != std::string::npos) {
-            free.replace(base, strlen("@BASE@"), originOf(url) + DRM_PATH);
-        }
-        manifest = free;
-    }
+    leave = true;
 
     bool call;
     {
         std::lock_guard<std::mutex> lock(drmMutex);
         auto now = Clock::now();
         call = key != lastManifest || now - lastCommand > COMMAND_INTERVAL;
-        if (!leavePlayer) {
-            lastReplaced = now;
-        }
         if (call) {
             lastManifest = key;
             lastCommand = now;
@@ -307,26 +208,8 @@ void DrmInterception::check(const std::string &url, const CefRequest::HeaderMap 
 
     // the query of the manifest may contain a token, don't log it
     std::string duration = durationOf(response.text);
-    INFO("DRM: {} is protected, length {}, {}{}", key, duration.empty() ? "unknown" : duration + " s", leavePlayer ? "leave the player" : "use the free video", call ? " and call " + command : "");
+    INFO("DRM: {} is protected, length {}, leave the player{}", key, duration.empty() ? "unknown" : duration + " s", call ? " and call " + command : "");
     if (call) {
         runCommand(command, pageUrl, pageTitle, url, duration);
     }
-}
-
-CefRefPtr<CefResourceHandler> DrmInterception::GetResourceHandler(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefRefPtr<CefRequest> request) {
-    std::string url = withoutQuery(request->GetURL().ToString());
-
-    size_t path = url.find(DRM_PATH);
-    if (path == std::string::npos) {
-        return manifest.empty() ? nullptr : createResponse(request, "application/dash+xml", manifest);
-    }
-
-    std::string name = url.substr(path + strlen(DRM_PATH));
-    if (name == "active") {
-        std::lock_guard<std::mutex> lock(drmMutex);
-        bool active = lastReplaced != Clock::time_point{} && Clock::now() - lastReplaced < ACTIVE_TIME;
-        return createResponse(request, "text/plain", active ? "1" : "0");
-    }
-
-    return createResponse(request, "video/mp4", freeSegment(staticPath + "/drm/", name));
 }

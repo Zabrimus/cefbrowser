@@ -36,10 +36,7 @@ typedef struct BrowserParameter {
     bool bindAll;
     bool measure = false;
 
-    // called for a video with DRM, empty: no special handling
-    std::string drm_command;
-
-    // called for a video with DRM of Joyn, which is left then
+    // called for a video with DRM of Joyn, empty: no special handling
     std::string joyn_command;
 
     image_type_enum image_type;
@@ -67,7 +64,6 @@ std::string readFile(const char *filename);
 struct BrowserOptions {
     std::atomic<bool> mse { true };          // Media Source Extensions for VDR
     std::atomic<bool> zdfQuirks { true };    // special handling of the ZDF applications
-    std::atomic<bool> drm { false };         // --drmcommand is set, replace videos with DRM
     std::atomic<bool> sharedMemory { false };  // the OSD in shared memory, VDR on the same machine
 };
 

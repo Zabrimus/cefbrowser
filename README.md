@@ -80,20 +80,14 @@ It's up to you to decide what you want to use and test ;)
          port (e.g. 9222). Disabled by default.
 -m / --measure Logs (level info) the time from a key to the frame at VDR
          and every 5 seconds statistics of the OSD transfer.
--k / --drmcommand </path/to/command> VDR can't show videos with DRM. With this
-         option the application gets a free video with a hint instead, and the
-         command is called to open the video elsewhere, e.g. with Kodi on another
-         device. Its parameters are the url and the title of the page, the url
-         of the manifest and the length of the video in seconds (empty if unknown).
-         Works for DASH players with Media Source Extensions.
-         See config/kodi-drm.py for an example.
-
--j / --joyncommand </path/to/command> The same for videos of Joyn with DRM, but they
-         are shown on the same device instead of VDR. The application leaves its player
-         and the command is called with the parameters of --drmcommand. Live streams
-         aren't supported. config/joyn-kodi.py is the command for VDR*ELEC: it detaches
-         the output device of VDR, plays the video in Kodi and returns to VDR when the
-         video is stopped. The requirements are described in the script.
+-j / --joyncommand </path/to/command> VDR can't show videos with DRM. With this
+         option the ones of Joyn are shown on the same device instead of VDR: the
+         application leaves its player and the command is called. Its parameters are
+         the url and the title of the page, the url of the manifest and the length of
+         the video in seconds (empty if unknown). Live streams aren't supported.
+         config/joyn-kodi.py is the command for VDR*ELEC: it detaches the output
+         device of VDR, plays the video in Kodi and returns to VDR when the video is
+         stopped. The requirements are described in the script.
 ```
 
 ### Logging

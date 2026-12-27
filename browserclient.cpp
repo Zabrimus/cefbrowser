@@ -358,14 +358,8 @@ CefRefPtr<CefResourceRequestHandler> BrowserClient::GetResourceRequestHandler(Ce
         auto mainFrame = browser ? browser->GetMainFrame() : nullptr;
         std::string page = mainFrame ? mainFrame->GetURL().ToString() : "";
         if (DrmInterception::IsJoynVideo(page, url)) {
-            return new DrmInterception(bParam.static_path, bParam.joyn_command, page, CurrentPageTitle(), true);
+            return new DrmInterception(bParam.joyn_command, page, CurrentPageTitle());
         }
-    }
-
-    /* videos with DRM */
-    if (browserOptions.drm && browserOptions.mse && (DrmInterception::IsInternal(url) || (!is_navigation && DrmInterception::IsManifest(request)))) {
-        auto mainFrame = browser ? browser->GetMainFrame() : nullptr;
-        return new DrmInterception(bParam.static_path, bParam.drm_command, mainFrame ? mainFrame->GetURL().ToString() : "", CurrentPageTitle(), false);
     }
 
     bool blockThis = TrackingInterception::IsTracker(url);

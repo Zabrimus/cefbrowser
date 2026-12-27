@@ -171,7 +171,7 @@ exe = executable(sources,
 #
 # install static content
 #
-foreach part : ['js', 'css', 'database', 'application', 'fonts', 'drm']
+foreach part : ['js', 'css', 'database', 'application', 'fonts']
     install_subdir('static-content' / part, install_dir : static_dir)
 endforeach
 
