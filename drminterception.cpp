@@ -8,6 +8,8 @@
 #include <sys/wait.h>
 #include <thread>
 #include "cpr/cpr.h"
+#include "include/base/cef_callback.h"
+#include "include/wrapper/cef_closure_task.h"
 #include "include/wrapper/cef_stream_resource_handler.h"
 #include "drminterception.h"
 #include "logger.h"
@@ -30,6 +32,17 @@ static const auto COMMAND_INTERVAL = std::chrono::seconds(10);
 
 // so long after the manifest the player may ask for the DRM system
 static const auto ACTIVE_TIME = std::chrono::seconds(60);
+
+// The player asks for the manifest until the application has left it. An error in the
+// meantime would be shown by the application.
+static const auto LEAVE_TIME = std::chrono::milliseconds(1500);
+
+// Back, again if the first one has only closed the controls of the player
+static const char *LEAVE_PLAYER = R"((function() {
+    const back = () => { if (/player\//.test(location.hash)) { window.cefKeyPress('VK_BACK'); } };
+    back();
+    setTimeout(back, 1000);
+})();)";
 
 static std::string withoutQuery(const std::string &url) {
     return url.substr(0, url.find_first_of("?#"));
@@ -189,8 +202,20 @@ bool DrmInterception::IsInternal(const std::string &url) {
     return withoutQuery(url).find(DRM_PATH) != std::string::npos;
 }
 
-DrmInterception::DrmInterception(std::string staticPath, std::string command, std::string pageUrl, std::string pageTitle)
-        : staticPath(std::move(staticPath)), command(std::move(command)), pageUrl(std::move(pageUrl)), pageTitle(std::move(pageTitle)) {
+bool DrmInterception::IsJoynVideo(const std::string &pageUrl, const std::string &url) {
+    std::string origin = originOf(pageUrl);
+    if (!endsWith(origin, ".joyn.de") || pageUrl.find("player/") == std::string::npos) {
+        return false;
+    }
+
+    // the id of the video, the command needs it
+    static const std::regex id("/a_[a-z0-9]{1,40}/");
+    std::string path = withoutQuery(url);
+    return path.length() < 1000 && std::regex_search(path, id);
+}
+
+DrmInterception::DrmInterception(std::string staticPath, std::string command, std::string pageUrl, std::string pageTitle, bool leavePlayer)
+        : staticPath(std::move(staticPath)), command(std::move(command)), pageUrl(std::move(pageUrl)), pageTitle(std::move(pageTitle)), leavePlayer(leavePlayer) {
 }
 
 CefResourceRequestHandler::ReturnValue DrmInterception::OnBeforeResourceLoad(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefRefPtr<CefRequest> request, CefRefPtr<CefCallback> callback) {
@@ -204,9 +229,21 @@ CefResourceRequestHandler::ReturnValue DrmInterception::OnBeforeResourceLoad(Cef
 
     // the download shall not block the IO thread
     CefRefPtr<DrmInterception> self(this);
-    std::thread([self, url, headers, callback]() {
+    std::thread([self, url, headers, callback, browser]() {
         self->check(url, headers);
-        callback->Continue();
+        if (!self->leave) {
+            callback->Continue();
+            return;
+        }
+
+        CefPostTask(TID_UI, base::BindOnce([](CefRefPtr<CefBrowser> b) {
+            auto main = b ? b->GetMainFrame() : nullptr;
+            if (main != nullptr) {
+                main->ExecuteJavaScript(LEAVE_PLAYER, main->GetURL(), 0);
+            }
+        }, browser));
+        std::this_thread::sleep_for(LEAVE_TIME);
+        callback->Cancel();
     }).detach();
 
     return RV_CONTINUE_ASYNC;
@@ -239,23 +276,29 @@ void DrmInterception::check(const std::string &url, const CefRequest::HeaderMap 
         return;
     }
 
-    std::string free = readFile((staticPath + "/drm/video.mpd").c_str());
-    if (free.empty()) {
-        ERROR("DRM: {}/drm/video.mpd not found", staticPath);
-        return;
+    if (leavePlayer) {
+        leave = true;
+    } else {
+        std::string free = readFile((staticPath + "/drm/video.mpd").c_str());
+        if (free.empty()) {
+            ERROR("DRM: {}/drm/video.mpd not found", staticPath);
+            return;
+        }
+        size_t base = free.find("@BASE@");
+        if (base != std::string::npos) {
+            free.replace(base, strlen("@BASE@"), originOf(url) + DRM_PATH);
+        }
+        manifest = free;
     }
-    size_t base = free.find("@BASE@");
-    if (base != std::string::npos) {
-        free.replace(base, strlen("@BASE@"), originOf(url) + DRM_PATH);
-    }
-    manifest = free;
 
     bool call;
     {
         std::lock_guard<std::mutex> lock(drmMutex);
         auto now = Clock::now();
         call = key != lastManifest || now - lastCommand > COMMAND_INTERVAL;
-        lastReplaced = now;
+        if (!leavePlayer) {
+            lastReplaced = now;
+        }
         if (call) {
             lastManifest = key;
             lastCommand = now;
@@ -264,7 +307,7 @@ void DrmInterception::check(const std::string &url, const CefRequest::HeaderMap 
 
     // the query of the manifest may contain a token, don't log it
     std::string duration = durationOf(response.text);
-    INFO("DRM: {} is protected, length {}, use the free video{}", key, duration.empty() ? "unknown" : duration + " s", call ? " and call " + command : "");
+    INFO("DRM: {} is protected, length {}, {}{}", key, duration.empty() ? "unknown" : duration + " s", leavePlayer ? "leave the player" : "use the free video", call ? " and call " + command : "");
     if (call) {
         runCommand(command, pageUrl, pageTitle, url, duration);
     }

@@ -39,6 +39,9 @@ typedef struct BrowserParameter {
     // called for a video with DRM, empty: no special handling
     std::string drm_command;
 
+    // called for a video with DRM of Joyn, which is left then
+    std::string joyn_command;
+
     image_type_enum image_type;
 } BrowserParameter;
 
