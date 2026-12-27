@@ -168,6 +168,9 @@ exe = executable(sources,
                  link_args : get_option('vdrsternelec') ? ['-lrt'] : [],
                  dependencies : deps)
 
+# the command for --joyncommand, next to the browser
+install_data('config/joyn-kodi.py', install_dir : bin_dir, install_mode : 'rwxr-xr-x')
+
 #
 # install static content
 #

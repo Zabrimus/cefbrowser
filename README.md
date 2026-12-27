@@ -140,3 +140,9 @@ Adapt the configuration file ```/storage/.config/vdropt/sockets.ini``` according
 reboot
 
 - Choose a channel in VDR and goto Menu/Web. Wait or press directly the red button.
+
+joyn
+- Start Kodi
+- Install kodinerds repository (https://repo.kodinerds.net/) in Kodi.
+- Install joyn Addon from kodinerds repository.
+- Start a video in joyn to install/configure widevine
