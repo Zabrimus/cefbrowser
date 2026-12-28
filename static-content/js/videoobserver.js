@@ -505,6 +505,29 @@ function addBroadcastFunctions(node) {
         }
     };
 
+    // The neighbour in the channel list of VDR. The success follows with the new channel
+    // (_vdrChannelSwitched).
+    function changeChannel(direction) {
+        let switched = typeof window.cefSetChannel === 'function' &&
+            window.cefSetChannel('', 0, 0, 0, direction);
+
+        if (switched) {
+            node._vdrPendingChannel = true;
+            setState(1);
+        } else {
+            // 10: no other channel, the current one stays
+            _vdrChannelEvent(node, 'ChannelChangeError', null, 10);
+        }
+    }
+
+    node.nextChannel = function () {
+        changeChannel(1);
+    };
+
+    node.prevChannel = function () {
+        changeChannel(-1);
+    };
+
     // createChannelObject(idType, onid, tsid, sid, ...) or (idType, dsd, sid)
     node.createChannelObject = function (idType, a, b, c) {
         if (arguments.length >= 4) {

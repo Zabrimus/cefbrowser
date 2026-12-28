@@ -408,8 +408,10 @@ bool V8Handler::Execute(const CefString &name, CefRefPtr<CefV8Value> object, con
         return true;
     } else if (name == "SetChannel") {
         // setChannel() of video/broadcast: channel id, onid, tsid, sid. VDR switches synchronously.
+        // nextChannel(), prevChannel(): the direction (1, -1) as 5th parameter
         bool result = vdrClient->SwitchChannel(arg(0)->IsString() ? arg(0)->GetStringValue().ToString() : "",
-                                               arg(1)->GetIntValue(), arg(2)->GetIntValue(), arg(3)->GetIntValue());
+                                               arg(1)->GetIntValue(), arg(2)->GetIntValue(), arg(3)->GetIntValue(),
+                                               arg(4)->IsInt() ? arg(4)->GetIntValue() : 0);
         retval = CefV8Value::CreateBool(result);
         return true;
     } else if (name == "StreamEventFilter") {
