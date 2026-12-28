@@ -30,7 +30,7 @@ div.safe_area
     width: 1024px; 
     height: 648px;
     /** set background color and alpha */
-    background-color: rgba(0, 0, 0, .5);
+    background-color: rgba(0, 0, 0, .75);
 }
 
 /* set title text style */
@@ -104,10 +104,40 @@ span.legend_text {
     font-size: 16px;
 }
 
-ul {
-    list-style: none;
+/* the applications */
+div#applist {
+    position: absolute;
+    top: 90px;
+    left: 40px;
+    width: 944px;
+    height: 510px;
+    overflow: hidden;
 }
 
-li.selected {
-    background: gray;
+div.group_title {
+    margin: 10px 0 6px 0;
+    font-size: 22px;
+    color: #d3d3d3;
+}
+
+div.group {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+}
+
+div.app {
+    height: 44px;
+    padding: 0 14px;
+    font-size: 22px;
+    line-height: 44px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    background-color: rgba(60, 60, 60, .8);
+}
+
+div.app.selected {
+    color: black;
+    background-color: #f0f0f0;
 }

@@ -1,0 +1,32 @@
+[
+    {
+        "title": "Mediatheken",
+        "apps": [
+            { "name": "ARD Mediathek", "url": "http://tv.ardmediathek.de/index.html" },
+            { "name": "ZDF Mediathek", "url": "http://hbbtv.zdf.de/zdfm3/index.php" },
+            { "name": "arte", "url": "http://www.arte.tv/static/hbbtvv3/current/index.xhtml?pf=prod&page=HOME&lang=de_DE" },
+            { "name": "Joyn", "url": "https://live.prd.ott.s.joyn.de/?platform=hbbtv&country=de" },
+            { "name": "Das Erste", "url": "http://tv.ardmediathek.de/index.html?client=daserste" },
+            { "name": "ONE", "url": "http://tv.ardmediathek.de/index.html?client=one" },
+            { "name": "ARD alpha", "url": "http://tv.ardmediathek.de/index.html?client=alpha" },
+            { "name": "phoenix", "url": "http://tv.ardmediathek.de/index.html?client=phoenix" },
+            { "name": "KiKA", "url": "http://cdn.hbbtv.kika.de/player/index.php?ard=1" },
+            { "name": "BR", "url": "http://tv.ardmediathek.de/index.html?client=br" },
+            { "name": "HR", "url": "http://tv.ardmediathek.de/index.html?client=hr" },
+            { "name": "MDR", "url": "http://tv.ardmediathek.de/index.html?client=mdr" },
+            { "name": "NDR", "url": "http://tv.ardmediathek.de/index.html?client=ndr" },
+            { "name": "Radio Bremen", "url": "http://tv.ardmediathek.de/index.html?client=radiobremen" },
+            { "name": "RBB", "url": "http://tv.ardmediathek.de/index.html?client=rbb" },
+            { "name": "SR", "url": "http://tv.ardmediathek.de/index.html?client=sr" },
+            { "name": "SWR", "url": "http://tv.ardmediathek.de/index.html?client=swr" },
+            { "name": "WDR", "url": "http://tv.ardmediathek.de/index.html?client=wdr" }
+        ]
+    },
+    {
+        "title": "Tests",
+        "apps": [
+            { "name": "HbbTV Test", "url": "http://itv.mit-xperts.com/hbbtvtest/index.php" },
+            { "name": "HTML5 Test", "url": "https://html5test.co/" }
+        ]
+    }
+]
