@@ -130,7 +130,10 @@ void BrowserApp::OnBeforeCommandLineProcessing(const CefString& process_type, Ce
     if (!disabledFeatures.empty()) {
         disabledFeatures += ",";
     }
-    command_line->AppendSwitchWithValue("disable-features", disabledFeatures + "HttpsUpgrades");
+    // Chromium asks for the permission before a page may use an address of the local network.
+    // There is nobody to answer and the request hangs. With an ad blocker in the DNS a tracker
+    // has such an address (0.0.0.0, ::), and its script stops the whole page, e.g. of ZDF.
+    command_line->AppendSwitchWithValue("disable-features", disabledFeatures + "HttpsUpgrades,LocalNetworkAccessChecks");
 
     // The application document is loaded over https where the server offers it,
     // so that it shares an origin with the sub resources that get upgraded. The
