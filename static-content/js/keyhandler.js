@@ -84,6 +84,20 @@
     window.VK_8 = (typeof window.VK_8 !== 'undefined' ? window.VK_8 : 0x38);
     window.VK_9 = (typeof window.VK_9 !== 'undefined' ? window.VK_9 : 0x39);
 
+    // The browser sends the keypress of a remote control key without a character, then an
+    // application gets keyCode 0. CE-HTML: the same key code as keydown. Sending a character
+    // instead would write it into input fields.
+    let lastKeyDown = 0;
+    window.addEventListener("keydown", (event) => {
+        lastKeyDown = event.keyCode;
+    }, true);
+    window.addEventListener("keypress", (event) => {
+        if (event.isTrusted && event.keyCode === 0 && lastKeyDown !== 0) {
+            Object.defineProperty(event, "keyCode", {"value": lastKeyDown});
+            Object.defineProperty(event, "which", {"value": lastKeyDown});
+        }
+    }, true);
+
     window.cefKeyPress = function(keyCode) {
         // Dispatch at the focused element like a real key event, so that listeners at
         // the body or any other element see the key, not only listeners at document/window.

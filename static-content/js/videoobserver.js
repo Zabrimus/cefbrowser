@@ -541,7 +541,7 @@ function addBroadcastFunctions(node) {
         let list = channel ? [channel] : [];
 
         list.item = (i) => list[i] || null;
-        list.getChannel = (id) => list.find((c) => c.channelId === id) || null;
+        list.getChannel = (id) => list.find((c) => c.ccid === id || c.channelId === id) || null;
         // only the current channel is known, another one is found by VDR at setChannel()
         list.getChannelByTriplet = (onid, tsid, sid) => list.find((c) => c.onid === onid && c.tsid === tsid && c.sid === sid) ||
             _vdrChannelObject(channel ? channel.idType : 12, onid, tsid, sid);

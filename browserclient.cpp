@@ -13,6 +13,7 @@
 #include "trackinginterception.h"
 #include "statichandler.h"
 #include "mserequest.h"
+#include "apprequest.h"
 #include "drminterception.h"
 #include "include/base/cef_callback.h"
 #include "include/wrapper/cef_closure_task.h"
@@ -351,6 +352,11 @@ CefRefPtr<CefResourceRequestHandler> BrowserClient::GetResourceRequestHandler(Ce
     /* MSE segments of the page, never sent to the server */
     if (MseRequest::IsMseRequest(url)) {
         return new MseRequest(bParam);
+    }
+
+    /* createApplication() asks for an application of the AIT, never sent to the server */
+    if (AppRequest::IsAppRequest(url)) {
+        return new AppRequest();
     }
 
     /* videos with DRM of Joyn, they are played by another player instead of VDR */
