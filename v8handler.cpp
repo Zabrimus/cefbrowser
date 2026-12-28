@@ -147,12 +147,18 @@ bool V8Handler::Execute(const CefString &name, CefRefPtr<CefV8Value> object, con
             // videoInfo is not touched by a failed request, don't keep the old value
             oldVideoInfo = videoInfo;
             videoInfo.clear();
-            if (!transcoderClient->Probe(videoInfo, url, cookies, referer, userAgent, bParam.browserIp, std::to_string(bParam.browserPort), bParam.vdrIp, std::to_string(bParam.vdrPort), std::to_string(now))) {
+            int probeCode = 0;
+            if (!transcoderClient->Probe(videoInfo, url, cookies, referer, userAgent, bParam.browserIp, std::to_string(bParam.browserPort), bParam.vdrIp, std::to_string(bParam.vdrPort), std::to_string(now), &probeCode)) {
                 videoInfo.clear();
             }
 
             if (videoInfo.empty()) {
-                ERROR("Probe failed: Wrong video URL, a server error or another error.");
+                ERROR("Probe failed: Wrong video URL, a server error or another error ({}).", probeCode);
+
+                // The transcoder reports the error of an A/V object as 600 + error, an old one always 401.
+                // Without an answer of the transcoder the reason is unknown (2).
+                int videoError = probeCode >= 600 && probeCode <= 607 ? probeCode - 600 : (probeCode == 0 ? 2 : 5);
+                CefV8Context::GetCurrentContext()->GetGlobal()->SetValue("_vdrVideoError", CefV8Value::CreateInt(videoError), V8_PROPERTY_ATTRIBUTE_NONE);
                 videoFailed();
                 retval = CefV8Value::CreateNull(); // javascript sets the error state
                 return true;
@@ -402,8 +408,10 @@ bool V8Handler::Execute(const CefString &name, CefRefPtr<CefV8Value> object, con
         return true;
     } else if (name == "SetChannel") {
         // setChannel() of video/broadcast: channel id, onid, tsid, sid. VDR switches synchronously.
+        // nextChannel(), prevChannel(): the direction (1, -1) as 5th parameter
         bool result = vdrClient->SwitchChannel(arg(0)->IsString() ? arg(0)->GetStringValue().ToString() : "",
-                                               arg(1)->GetIntValue(), arg(2)->GetIntValue(), arg(3)->GetIntValue());
+                                               arg(1)->GetIntValue(), arg(2)->GetIntValue(), arg(3)->GetIntValue(),
+                                               arg(4)->IsInt() ? arg(4)->GetIntValue() : 0);
         retval = CefV8Value::CreateBool(result);
         return true;
     } else if (name == "StreamEventFilter") {

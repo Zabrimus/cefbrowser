@@ -63,6 +63,12 @@ window.addComponentFunctions = function (node, isBroadcast) {
     let activeAudio = 0;
     let activeSubtitle = -1;
 
+    // a new video starts with its default tracks
+    node._vdrResetComponents = function () {
+        activeAudio = 0;
+        activeSubtitle = -1;
+    };
+
     function components(type) {
         let tracks = _vdrReadTracks(isBroadcast);
         let list = [];

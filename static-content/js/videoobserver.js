@@ -505,6 +505,29 @@ function addBroadcastFunctions(node) {
         }
     };
 
+    // The neighbour in the channel list of VDR. The success follows with the new channel
+    // (_vdrChannelSwitched).
+    function changeChannel(direction) {
+        let switched = typeof window.cefSetChannel === 'function' &&
+            window.cefSetChannel('', 0, 0, 0, direction);
+
+        if (switched) {
+            node._vdrPendingChannel = true;
+            setState(1);
+        } else {
+            // 10: no other channel, the current one stays
+            _vdrChannelEvent(node, 'ChannelChangeError', null, 10);
+        }
+    }
+
+    node.nextChannel = function () {
+        changeChannel(1);
+    };
+
+    node.prevChannel = function () {
+        changeChannel(-1);
+    };
+
     // createChannelObject(idType, onid, tsid, sid, ...) or (idType, dsd, sid)
     node.createChannelObject = function (idType, a, b, c) {
         if (arguments.length >= 4) {
@@ -849,11 +872,13 @@ function addVideoNodeTypeObject(node, originalUrl) {
         node._vdrEnded = false;
         vdr = new VdrStatus();
         window._vdrActiveMedia = onVdrStatus;
+        node._vdrResetComponents();
         node.playState = _VDR_PLAY_STATES.connecting;
         notifyPlayState();
 
         (async () => {
             let mpdStart = await checkMpd(originalUrl);
+            window._vdrVideoError = undefined;
             let newUrl = window.cefStreamVideo(originalUrl, document.cookie, document.referrer, navigator.userAgent, mpdStart);
             if (!newUrl) {
                 startFailed();
@@ -874,7 +899,8 @@ function addVideoNodeTypeObject(node, originalUrl) {
         if (window._vdrActiveMedia === onVdrStatus) {
             window._vdrActiveMedia = null;
         }
-        node.error = 5;     // content not available
+        // the reason told by the transcoder, or: content not available
+        node.error = window._vdrVideoError === undefined ? 5 : window._vdrVideoError;
         node.playState = _VDR_PLAY_STATES.error;
         notifyPlayState();
     }
@@ -912,8 +938,9 @@ function addVideoNodeTypeObject(node, originalUrl) {
             return false;
         }
 
-        // the application has set a new data, the object isn't set up for it yet
-        if (isNewObjectData(node) && node.data !== originalUrl) {
+        // the application has set a new data (maybe the same url again), the object isn't
+        // set up for it yet
+        if (isNewObjectData(node)) {
             node._vdrPendingSpeed = speed;
             return true;
         }
