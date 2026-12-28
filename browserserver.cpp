@@ -1,3 +1,4 @@
+#include <mutex>
 #include <iostream>
 #include <functional>
 #include "browserserver.h"
@@ -12,7 +13,19 @@
 #include "include/wrapper/cef_closure_task.h"
 #include "include/base/cef_callback.h"
 
+// the current channel of VDR, used by several threads of the thrift server
 std::string lastInsertChannel = "";
+std::mutex lastInsertChannelMutex;
+
+// VDR sends the channel only when it changes. After a restart of the browser the channel
+// is known from the first page, otherwise the next channel switch would get lost.
+static void rememberChannel(const std::string &channelId) {
+    std::lock_guard<std::mutex> lock(lastInsertChannelMutex);
+    if (lastInsertChannel.empty()) {
+        lastInsertChannel = channelId;
+    }
+}
+
 std::string streamId;
 
 // The thrift server runs independently of the browser: requests may arrive before the
@@ -100,6 +113,7 @@ bool BrowserServer::RedButton(const RedButtonType &input) {
     GET_BROWSER(browser, false)
 
     INFO("Red Button for channelId: {}", input.channelId);
+    rememberChannel(input.channelId);
 
     std::string url;
 
@@ -164,6 +178,7 @@ bool BrowserServer::StartApplication(const StartApplicationType &input) {
     GET_BROWSER(browser, false)
 
     INFO("Start Application, channelId {}, appId {}, url {}", input.channelId, input.appId, input.url);
+    rememberChannel(input.channelId);
 
     std::string channel = database->getChannel(input.channelId);
     std::ofstream _dynamic;
@@ -314,20 +329,25 @@ bool BrowserServer::InsertChannel(const InsertChannelType &input) {
         return false;
     }
 
-    if (channelId != lastInsertChannel) {
+    std::string lastChannel;
+    {
+        std::lock_guard<std::mutex> lock(lastInsertChannelMutex);
+        lastChannel = lastInsertChannel;
+        lastInsertChannel = channelId;
+    }
+
+    if (channelId != lastChannel) {
         // in case of channel switch always stop playing videos
         StopVideoType stopType;
         stopType.reason = "ChannelSwitch";
         StopVideo(stopType);
 
         // the running application gets the new channel (video/broadcast: ChannelChangeSucceeded)
-        if (!lastInsertChannel.empty()) {
+        if (!lastChannel.empty()) {
             if (CefRefPtr<CefBrowser> browser = getCurrentBrowser()) {
                 executeJavaScriptOnUi(browser, "window._vdrChannelSwitched && window._vdrChannelSwitched(" + input.channel + ");");
             }
         }
-
-        lastInsertChannel = channelId;
     } else if (CefRefPtr<CefBrowser> browser = getCurrentBrowser()) {
         // new data of the current channel (e.g. the present programme) for the running application
         executeJavaScriptOnUi(browser, "window._vdrChannelUpdate && window._vdrChannelUpdate(" + input.channel + ");");
