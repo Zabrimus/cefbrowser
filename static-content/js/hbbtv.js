@@ -189,6 +189,20 @@
         return false;
     };
 
+    // the browser knows the applications of the AIT
+    function applicationExists(channelId, appId) {
+        try {
+            let request = new XMLHttpRequest();
+            request.open("GET", window.location.origin + "/__vdrapp__/" + channelId + "/" + appId, false);
+            request.send();
+            return request.status !== 404;
+        } catch (e) {
+            // e.g. forbidden by the page: try to start the application
+            console.log("createApplication: " + e);
+            return true;
+        }
+    }
+
     Application.prototype.createApplication = function (uri, createChild) {
         var newLocation = uri;
 
@@ -210,6 +224,11 @@
                 let appid = parseInt(app[2], 16).toString();
                 let channelId = window.HBBTV_POLYFILL_NS.currentChannel.channelId;
                 let args = (app[3] ? app[3] : "");
+
+                if (!applicationExists(channelId, appid)) {
+                    console.log("createApplication: unknown application " + uri);
+                    return null;
+                }
 
                 window.cefStartApp(channelId, appid, args);
                 return new Application(document);
@@ -254,6 +273,19 @@
     oipfConfiguration.configuration.preferredSubtitleLanguage = 'DEU';
     oipfConfiguration.configuration.preferredUILanguage = 'DEU';
     oipfConfiguration.configuration.countryId = 'DEU';
+
+    // TS 102 796 A.2.20: applications are allowed to select subtitles and audio description.
+    // There is no time-shift with a synchronized application.
+    oipfConfiguration.configuration.subtitlesEnabled = true;
+    oipfConfiguration.configuration.audioDescriptionEnabled = true;
+    oipfConfiguration.configuration.timeShiftSynchronized = false;
+    // "#3": no identifier, denied by the settings of the terminal
+    oipfConfiguration.configuration.deviceId = '#3';
+    oipfConfiguration.configuration.requestAccessToDistinctiveIdentifier = function (callback) {
+        if (typeof callback === 'function') {
+            setTimeout(() => callback(false), 0);
+        }
+    };
 
     //oipfConfiguration.configuration.regionId = 0;
     //oipfConfiguration.localSystem = {};
