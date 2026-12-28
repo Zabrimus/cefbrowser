@@ -854,6 +854,7 @@ function addVideoNodeTypeObject(node, originalUrl) {
 
         (async () => {
             let mpdStart = await checkMpd(originalUrl);
+            window._vdrVideoError = undefined;
             let newUrl = window.cefStreamVideo(originalUrl, document.cookie, document.referrer, navigator.userAgent, mpdStart);
             if (!newUrl) {
                 startFailed();
@@ -874,7 +875,8 @@ function addVideoNodeTypeObject(node, originalUrl) {
         if (window._vdrActiveMedia === onVdrStatus) {
             window._vdrActiveMedia = null;
         }
-        node.error = 5;     // content not available
+        // the reason told by the transcoder, or: content not available
+        node.error = window._vdrVideoError === undefined ? 5 : window._vdrVideoError;
         node.playState = _VDR_PLAY_STATES.error;
         notifyPlayState();
     }
