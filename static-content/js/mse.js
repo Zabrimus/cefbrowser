@@ -15,6 +15,8 @@
     const MSE_PATH = '/__vdrmse__/';
     const SUPPORTED_CODECS = /^(avc1|avc3|hev1|hvc1|mp4a|ac-3|ec-3)(\.|$)/i;
     const RANGE_GAP = 0.1;      // ranges closer than this are merged (seconds)
+    // a jump of the media time, the mode 'sequence' closes it (seconds)
+    const SEQUENCE_GAP = 0.1;
     const STALE_MARGIN = 1;     // distance of the stale ranges to the seek position (seconds)
     const START_GAP = 1;        // audio and video of a segment start at most this far apart (seconds)
     const NUDGE = 0.5;          // shorter seeks are attempts of the player to get over a stall (seconds)
@@ -341,8 +343,14 @@
             this._removed = false;
             this._video = /^\s*video\//i.test(type);
 
-            this.mode = 'segments';
-            this.timestampOffset = 0;
+            this._mode = 'segments';
+            this._offset = 0;
+            // mode 'sequence': where the next segment begins (null = after the last one),
+            // the end of the last one, and the same as time of the media data
+            this._groupStart = null;
+            this._groupEnd = 0;
+            this._mediaEnd = null;
+
             this.appendWindowStart = 0;
             this.appendWindowEnd = Infinity;
             this.audioTracks = [];
@@ -358,6 +366,50 @@
 
         get updating() {
             return this._updating;
+        }
+
+        get mode() {
+            return this._mode;
+        }
+
+        set mode(value) {
+            if (value !== 'segments' && value !== 'sequence') {
+                return;
+            }
+            if (value === 'sequence') {
+                this._groupStart = this._groupEnd;
+            }
+            this._mode = value;
+        }
+
+        get timestampOffset() {
+            return this._offset;
+        }
+
+        set timestampOffset(value) {
+            this._offset = Number(value) || 0;
+            if (this._mode === 'sequence') {
+                this._groupStart = this._offset;
+            }
+        }
+
+        // The offset of a segment. In the mode 'sequence' (e.g. Joyn) the times in the
+        // data don't count: timestampOffset is the position of the next segment, and
+        // the following ones are appended to it.
+        _offsetOf(span) {
+            if (this._mode === 'sequence') {
+                if (this._groupStart === null && this._mediaEnd !== null && Math.abs(span[0] - this._mediaEnd) > SEQUENCE_GAP) {
+                    this._groupStart = this._groupEnd;
+                }
+                if (this._groupStart !== null) {
+                    this._offset = this._groupStart - span[2];
+                    this._groupEnd = this._groupStart;
+                    this._groupStart = null;
+                }
+            }
+            this._mediaEnd = span[1];
+            this._groupEnd = Math.max(this._groupEnd, span[1] + this._offset);
+            return this._offset;
         }
 
         get buffered() {
@@ -396,12 +448,12 @@
             }
 
             const span = this._times.parse(bytes);
+            const offset = span ? this._offsetOf(span) : 0;
             const abortCount = this._abortCount;
             const generation = ms._generation;
 
             ms._send('append/' + this._index, bytes, generation).then((ok) => {
                 if (ok && span && generation === ms._generation) {
-                    const offset = this.timestampOffset || 0;
                     if (this._stale) {
                         this._stale = false;
                         this._ranges = [];
@@ -466,6 +518,9 @@
             }
 
             this._times.pending = null;
+            if (this._mode === 'sequence') {
+                this._groupStart = this._groupEnd;
+            }
             if (this._updating) {
                 this._abortCount++;
                 this._updating = false;
