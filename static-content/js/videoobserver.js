@@ -849,6 +849,7 @@ function addVideoNodeTypeObject(node, originalUrl) {
         node._vdrEnded = false;
         vdr = new VdrStatus();
         window._vdrActiveMedia = onVdrStatus;
+        node._vdrResetComponents();
         node.playState = _VDR_PLAY_STATES.connecting;
         notifyPlayState();
 
@@ -914,8 +915,9 @@ function addVideoNodeTypeObject(node, originalUrl) {
             return false;
         }
 
-        // the application has set a new data, the object isn't set up for it yet
-        if (isNewObjectData(node) && node.data !== originalUrl) {
+        // the application has set a new data (maybe the same url again), the object isn't
+        // set up for it yet
+        if (isNewObjectData(node)) {
             node._vdrPendingSpeed = speed;
             return true;
         }
