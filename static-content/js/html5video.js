@@ -363,7 +363,8 @@
     // the properties which differ from those of the transparent video
     const own = {
         currentSrc: (video, h) => h.url,
-        paused: (video, h) => (h.started ? native.paused.get.call(video) : !(h.starting && h.wantPlay)),
+        // the transparent video may have ended earlier than the one in VDR
+        paused: (video, h) => (h.started ? native.paused.get.call(video) && !video._vdrPauseHidden : !(h.starting && h.wantPlay)),
         ended: (video, h) => !!video._vdrEnded || (!video._vdrStatus?.active && native.ended.get.call(video)),
         error: (video, h) => h.error || (h.started ? native.error.get.call(video) : null),
         readyState: (video, h) => (h.started ? native.readyState.get.call(video) : (h.announced ? HAVE_ENOUGH_DATA : 0)),
@@ -425,6 +426,7 @@
                     window.cefSeekVideo(String(value));
                 }
                 native.currentTime.set.call(this, value);
+                window._vdrSeekAfterEnd(this);
             }
         };
         time.get._vdrHtml5 = true;
