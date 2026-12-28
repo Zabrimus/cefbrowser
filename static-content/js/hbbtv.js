@@ -268,8 +268,9 @@
     // we don't have a local storage
     // var storedCapabilities = window.localStorage.getItem('tvViewer_capabilities'); // FIXME: use tvViewer_caps object
     var storedCapabilities = null;
-    // Only claim what really works: no DRM (CI+, Marlin, ...), no PVR, no UHD decoding.
-    // Applications choose their streams by these capabilities.
+    // Only claim what really works: no DRM (CI+, Marlin, ...), no PVR.
+    // Applications choose their streams by these capabilities. UHD is always announced:
+    // e.g. ZDF offers its UHD videos and the choice of the quality only with this profile.
     var currentCapabilities = storedCapabilities ||
         '<profilelist>' +
         '<ui_profile name="OITF_HD_UIPROF+META_SI+META_EIT+TRICKMODE">' +
@@ -289,6 +290,7 @@
         '<video_profile name=\"TS_AVC_HD_25_HEAAC\" type=\"video/mpeg\"/>' +
         '<video_profile name=\"MP4_AVC_SD_25_HEAAC\" type=\"video/mp4\"/>' +
         '<video_profile name=\"MP4_AVC_HD_25_HEAAC\" type=\"video/mp4\"/>' +
+        '<video_profile name=\"MP4_HEVC_UHD_25_HEAAC\" type=\"video/mp4\"/>' +
         '<video_profile name=\"MP4_AVC_SD_25_HEAAC\" type=\"video/mp4\" transport=\"dash\"/>' +
         '<video_profile name=\"MP4_AVC_HD_25_HEAAC\" type=\"video/mp4\" transport=\"dash\"/>' +
         '</profilelist>';

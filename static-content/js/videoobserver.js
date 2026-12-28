@@ -1190,9 +1190,14 @@ function html5VdrStatus(video, position, state) {
     vdr.state = state;
 
     if (state === VDR_STATE_ENDED && !video._vdrEnded) {
+        let pauseHidden = video._vdrPauseHidden;
+        video._vdrPauseHidden = false;
         video._vdrEnded = true;
         if (!video.paused) {
             video.pause();
+        } else if (pauseHidden) {
+            // the transparent video has ended earlier
+            _vdrDispatch(video, 'pause');
         }
         _vdrDispatch(video, 'ended');
         window.stop_video_quirk();
@@ -1205,7 +1210,8 @@ function html5VdrStatus(video, position, state) {
 
 // The transparent video ends after its own duration, maybe before VDR has shown the
 // end of the real video. Hide its 'pause' and 'ended' events from the application
-// (capture phase at window runs before all listeners at the element).
+// (capture phase at window runs before all listeners at the element). html5VdrStatus
+// sends them with the end of the real video.
 ['pause', 'ended'].forEach((type) => {
     window.addEventListener(type, (e) => {
         let t = e.target;
@@ -1214,10 +1220,21 @@ function html5VdrStatus(video, position, state) {
         }
 
         if (t._vdrStatus.active && _vdrNativeEnded(t)) {
+            if (type === 'pause') {
+                t._vdrPauseHidden = true;
+            }
             e.stopImmediatePropagation();
         }
     }, true);
 });
+
+// A seek back after the end of the transparent video: it has to run again.
+window._vdrSeekAfterEnd = function (video) {
+    if (video._vdrPauseHidden) {
+        video._vdrPauseHidden = false;
+        video.play().catch(() => {});
+    }
+};
 
 // The HTML5 video element VDR plays the video of (see addVideoNodeTypeVideo).
 function _vdrIsActiveVideo(video) {
@@ -1241,6 +1258,7 @@ window._vdrHtml5Attach = function (video, position) {
     video._vdrStatus = new VdrStatus();
     video._vdrStatus.base = position * 1000;
     video._vdrEnded = false;
+    video._vdrPauseHidden = false;
     window._vdrActiveVideo = video;
     window._vdrActiveMedia = (pos, state) => html5VdrStatus(video, pos, state);
     return window._vdrActiveMedia;
@@ -1256,6 +1274,8 @@ window._vdrStopHtml5 = function (video) {
 // video element stays. On a TV the pages then cover the paused video; here VDR
 // kept showing it and the video quirk kept the pages hidden, so the application
 // was gone until the next video. Stop the video once the player is left.
+// Only the new interface (new-hbbtv.zdf.de) has routes. The old one (/zdfm3/) removes
+// its video, there a paused video must not be stopped.
 function _vdrZdfInPlayer() {
     return document.location.pathname.startsWith("/video/");
 }
@@ -1266,7 +1286,7 @@ function _vdrZdfCheckLeftPlayer() {
         return;
     }
 
-    if (!document.location.toString().includes("hbbtv.zdf.de") || !_vdrZdfQuirks()) {
+    if (!document.location.hostname.endsWith("new-hbbtv.zdf.de") || !_vdrZdfQuirks()) {
         return;
     }
 
@@ -1293,6 +1313,7 @@ function addVideoNodeTypeVideo(node, url) {
     // a new video, a new status
     node._vdrStatus = new VdrStatus();
     node._vdrEnded = false;
+    node._vdrPauseHidden = false;
     window._vdrActiveMedia = (position, state) => html5VdrStatus(node, position, state);
 
     // ZDF inserts a new video element for the next video and only then empties
@@ -1341,6 +1362,7 @@ function addVideoNodeTypeVideo(node, url) {
             window.cefSeekVideo(String(value));
 
             currentTime.set.call(node, value);
+            window._vdrSeekAfterEnd(node);
         }
     });
 
@@ -1497,10 +1519,10 @@ function addVideoNodeTypeVideo(node, url) {
         video.playState = _VDR_PLAY_STATES.playing;
     }, false);
 
-    video && video.addEventListener && video.addEventListener('pause', function () {
+    video && video.addEventListener && video.addEventListener('pause', function (e) {
         console.log("video tag pause");
         video.playState = _VDR_PLAY_STATES.paused;
-        if (!_vdrIsActiveVideo(video)) {
+        if (e._vdrSynthetic || !_vdrIsActiveVideo(video)) {
             return;
         }
         console.log("window.cefPauseVideo()");
