@@ -202,7 +202,7 @@ window._vdrBroadcastNodes = new Set();
 // VDR sends new data of the current channel, e.g. a new present programme
 // a channel of setChannel() or createChannelObject(): the DVB triplet, VDR finds the channel
 function _vdrChannelObject(idType, onid, tsid, sid) {
-    return { channelType: 0, idType: idType, onid: onid, tsid: tsid, sid: sid, nid: onid, name: '', longName: '', ccid: '', channelId: '' };
+    return window._vdrChannel({ channelType: 0, idType: idType, onid: onid, tsid: tsid, sid: sid, nid: onid, name: '', longName: '', ccid: '', channelId: '' });
 }
 
 function _vdrSameChannel(a, b) {
