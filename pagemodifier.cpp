@@ -42,7 +42,7 @@ std::string PageModifier::getDynamicZoom() {
 std::string PageModifier::injectAll(std::string_view source) {
     std::string result = std::string{source};
 
-    std::vector<std::string> preJs = {"simple-tinyduration.js", "mutation-summary.js", "init.js", "keyhandler.js" };
+    std::vector<std::string> preJs = {"simple-tinyduration.js", "mutation-summary.js", "init.js", "keyhandler.js", "html5video.js" };
     if (browserOptions.mse) {
         preJs.push_back("mse.js");
     }
