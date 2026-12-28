@@ -19,6 +19,7 @@
     const SEQUENCE_GAP = 0.1;
     const STALE_MARGIN = 1;     // distance of the stale ranges to the seek position (seconds)
     const START_GAP = 1;        // audio and video of a segment start at most this far apart (seconds)
+    const TIME_BASE = 10;       // added to the times VDR gets, they must not become negative (seconds)
     const NUDGE = 0.5;          // shorter seeks are attempts of the player to get over a stall (seconds)
     const RETRY_DELAY = 500;    // the transcoder buffer is full (ms)
 
@@ -164,11 +165,21 @@
     class Mp4Times {
         constructor() {
             this.tracks = new Map();   // track id -> { timescale, defaultDuration }
+            this.pending = null;       // the beginning of an incomplete box
+            this.skip = 0;             // bytes until the next box
+            this.data = null;          // the last segment as it has to be sent
+            this.decodeTimes = [];     // the decode times in it: { pos, version, timescale }
+        }
+
+        // a new segment follows, the last one is incomplete
+        reset() {
             this.pending = null;
+            this.skip = 0;
         }
 
         parse(bytes) {
             let data = bytes;
+            this.decodeTimes = [];
             if (this.pending) {
                 data = new Uint8Array(this.pending.length + bytes.length);
                 data.set(this.pending, 0);
@@ -179,7 +190,11 @@
             const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
             let span = null;
 
-            const consumed = readBoxes(view, 0, data.length, (type, s, e) => {
+            // the rest of the box at the end of the previous segment
+            const start = Math.min(this.skip, data.length);
+            this.skip -= start;
+
+            const consumed = readBoxes(view, start, data.length, (type, s, e) => {
                 if (type === 'moov') {
                     this.parseInit(view, s, e);
                 } else if (type === 'moof') {
@@ -190,15 +205,42 @@
                 }
             });
 
-            // only the headers are needed, keep at most an incomplete moof
-            if (consumed < data.length) {
-                const rest = data.subarray(consumed);
-                if (rest.length >= 8 && String.fromCharCode(rest[4], rest[5], rest[6], rest[7]) === 'moof' && rest.length < 1024 * 1024) {
-                    this.pending = rest.slice();
+            this.data = data;
+
+            // The segment ends within a box. Keep its beginning back until the rest follows
+            // if the content is needed or the type is still unknown, otherwise skip the rest.
+            const rest = data.length - consumed;
+            if (rest > 0) {
+                const size = rest >= 8 ? view.getUint32(consumed) : 0;
+                const type = rest >= 8 ? String.fromCharCode(...data.subarray(consumed + 4, consumed + 8)) : '';
+
+                if (rest < 8 || (size === 1 && rest < 16) || ((type === 'moof' || type === 'moov') && rest < 1024 * 1024)) {
+                    this.pending = data.slice(consumed);
+                    this.data = data.subarray(0, consumed);
+                } else {
+                    const length = size === 1 ? view.getUint32(consumed + 8) * 4294967296 + view.getUint32(consumed + 12) : size;
+                    this.skip = Math.max(length - rest, 0);
                 }
             }
 
             return span;
+        }
+
+        // Moves the times of the last segment. The transcoder doesn't know the timestampOffset:
+        // without it the times jump at the start of a new period (e.g. after the intro of
+        // Joyn), and so does the position reported by VDR.
+        shift(seconds) {
+            const view = new DataView(this.data.buffer, this.data.byteOffset, this.data.byteLength);
+            for (const t of this.decodeTimes) {
+                const add = Math.round(seconds * t.timescale);
+                if (t.version === 1) {
+                    const time = Math.max(view.getUint32(t.pos) * 4294967296 + view.getUint32(t.pos + 4) + add, 0);
+                    view.setUint32(t.pos, Math.floor(time / 4294967296));
+                    view.setUint32(t.pos + 4, time % 4294967296);
+                } else {
+                    view.setUint32(t.pos, Math.max(view.getUint32(t.pos) + add, 0));
+                }
+            }
         }
 
         parseInit(view, start, end) {
@@ -265,6 +307,8 @@
                 const decodeTime = view.getUint8(tfdt[0]) === 1
                     ? view.getUint32(tfdt[0] + 4) * 4294967296 + view.getUint32(tfdt[0] + 8)
                     : view.getUint32(tfdt[0] + 4);
+
+                this.decodeTimes.push({ pos: tfdt[0] + 4, version: view.getUint8(tfdt[0]), timescale: track.timescale });
 
                 let duration = 0;
                 let firstCto = null;
@@ -449,10 +493,11 @@
 
             const span = this._times.parse(bytes);
             const offset = span ? this._offsetOf(span) : 0;
+            this._times.shift(offset + TIME_BASE);
             const abortCount = this._abortCount;
             const generation = ms._generation;
 
-            ms._send('append/' + this._index, bytes, generation).then((ok) => {
+            ms._send('append/' + this._index, this._times.data, generation).then((ok) => {
                 if (ok && span && generation === ms._generation) {
                     if (this._stale) {
                         this._stale = false;
@@ -488,7 +533,7 @@
             const before = removeRange(this._ranges, time - STALE_MARGIN, Infinity);
             this._ranges = before.length ? before : removeRange(this._ranges, 0, time + STALE_MARGIN);
             this._stale = true;
-            this._times.pending = null;
+            this._times.reset();
         }
 
         remove(start, end) {
@@ -517,7 +562,7 @@
                 throw new DOMException('SourceBuffer has been removed', 'InvalidStateError');
             }
 
-            this._times.pending = null;
+            this._times.reset();
             if (this._mode === 'sequence') {
                 this._groupStart = this._groupEnd;
             }
