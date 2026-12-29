@@ -1,19 +1,24 @@
 #!/usr/bin/env python3
-# For cefbrowser --joyncommand on VDR*ELEC: shows a video of Joyn with DRM in Kodi on the same
-# device. VDR keeps running without its output device meanwhile.
+# For cefbrowser --joyncommand and --primecommand on VDR*ELEC: shows a video of Joyn with DRM or one
+# of Amazon Prime Video in Kodi on the same device. VDR keeps running without its output device
+# meanwhile.
 #
-# Called with: <url of the page> <title of the page> <url of the manifest> <length in seconds>
+# Called with
+#   Joyn:        <url of the page> <title of the page> <url of the manifest> <length in seconds>
+#   Prime Video: <url of the page> <title of the video> <id of the video>
 #
 # Needs
 # - SWITCH_VDR_SCRIPT in /storage/.profile, the script which attaches and detaches the output
 #   device of VDR (e.g. /usr/local/bin/switch_vdr_softhdodroid.sh)
 # - vdr-plugin-web with the SVDRP commands HIDE and SHOW
-# - the add-on plugin.video.joyn (repository of Kodinerds). Play a video with it once: it
-#   installs Widevine and asks its questions.
+# - Joyn: the add-on plugin.video.joyn (repository of Kodinerds)
+# - Prime Video: the add-on plugin.video.amazon-test (repository of Sandmann79), signed in
+# - Play a video with the add-on once: it installs Widevine and asks its questions.
 # - in Kodi: Settings / Services / Control / Allow remote control from applications on this
 #   system (default)
 #
 # Test without a browser: joyn-kodi.py --id a_p8sh109zqib
+#                         joyn-kodi.py --id B0HKGD8G9M
 import fcntl
 import json
 import os
@@ -23,7 +28,7 @@ import socket
 import subprocess
 import sys
 import time
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 PROFILE = "/storage/.profile"
 SVDRPSEND = "/usr/local/bin/svdrpsend"
@@ -41,6 +46,11 @@ DARK = 45           # seconds the screen stays dark at most, afterwards the user
 # dialogs of Kodi which wait for the user: yes/no, keyboard, numbers (PIN), settings, info and text
 # of an add-on, keyboard for touch, selection, ok. Not the ones which only show progress.
 DIALOGS = {10100, 10103, 10109, 10140, 10146, 10147, 10156, 12000, 12002}
+
+
+# the ids of Joyn and Prime Video
+JOYN = r"a_[a-z0-9]+"
+PRIME = r"[A-Z0-9]{10}|[A-Z0-9]{26}|amzn1\.dv\.gti\.[0-9a-f-]{36}"
 
 
 class KodiGone(Exception):
@@ -185,11 +195,18 @@ def connect(screen):
     raise RuntimeError("Kodi doesn't answer")
 
 
-def play(video, screen):
-    query = urlencode({"mode": "play_video", "stream_type": "VOD", "video_id": video, "client_data": "{}"})
+def plugin_url(video, title):
+    if re.fullmatch(JOYN, video):
+        return "plugin://plugin.video.joyn/?" + \
+            urlencode({"mode": "play_video", "stream_type": "VOD", "video_id": video, "client_data": "{}"})
+    return "plugin://plugin.video.amazon-test/?" + \
+        urlencode({"mode": "PlayVideo", "name": title, "asin": video, "adult": "0", "trailer": "0", "selbitrate": "0"})
+
+
+def play(video, title, screen):
     kodi = connect(screen)
     log(f"play {video}")
-    kodi.call("Player.Open", {"item": {"file": "plugin://plugin.video.joyn/?" + query}})
+    kodi.call("Player.Open", {"item": {"file": plugin_url(video, title)}})
 
     end = time.monotonic() + START_VIDEO
     while kodi.playing() is None:
@@ -234,17 +251,28 @@ def message(text):
     run(SVDRPSEND, "MESG", text)
 
 
+def is_prime(page):
+    host = urlsplit(page).hostname or ""
+    return re.search(r"(^|\.)(primevideo\.com|amazon\.[a-z.]+)$", host) is not None
+
+
 def main():
+    title = ""
     if len(sys.argv) == 3 and sys.argv[1] == "--id":
         video = sys.argv[2]
+        name = "Joyn" if video.startswith("a_") else "Prime Video"
+    elif len(sys.argv) >= 4 and is_prime(sys.argv[1]):
+        title, video = sys.argv[2:4]
+        name = "Prime Video"
     elif len(sys.argv) >= 4:
         match = re.search(r"/(a_[a-z0-9]+)/", sys.argv[3].split("?")[0])
         video = match.group(1) if match else ""
+        name = "Joyn"
     else:
-        sys.exit("usage: joyn-kodi.py <page> <title> <manifest> [length] | --id <video>")
+        sys.exit("usage: joyn-kodi.py <page> <title> <manifest> [length] | <page> <title> <id> | --id <video>")
 
-    if not re.fullmatch(r"a_[a-z0-9]+", video):
-        message("Joyn: unbekanntes Video")
+    if not re.fullmatch(JOYN if name == "Joyn" else PRIME, video):
+        message(f"{name}: unbekanntes Video")
         sys.exit("joyn-kodi: no id of a video")
 
     # only one at a time
@@ -256,7 +284,7 @@ def main():
 
     switch = switch_script()
     if not os.access(switch, os.X_OK):
-        message("Joyn: SWITCH_VDR_SCRIPT fehlt in .profile")
+        message(f"{name}: SWITCH_VDR_SCRIPT fehlt in .profile")
         sys.exit("joyn-kodi: SWITCH_VDR_SCRIPT is not set or not executable")
 
     # give the device back to VDR also if cefbrowser is stopped
@@ -273,7 +301,7 @@ def main():
         run("systemctl", "unmask", "kodi")
         if not run("systemctl", "start", "kodi"):
             raise RuntimeError("Kodi doesn't start")
-        play(video, screen)
+        play(video, title, screen)
     except KodiGone:
         log("Kodi has been closed")
     except (OSError, RuntimeError, KeyError) as e:
@@ -290,7 +318,7 @@ def main():
         run(SVDRPSEND, "PLUG", "web", "SHOW")
         screen.show()
         if error:
-            message("Joyn: " + error)
+            message(f"{name}: {error}")
 
 
 if __name__ == "__main__":

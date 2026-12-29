@@ -89,13 +89,17 @@ static std::string durationOf(const std::string &manifest) {
 }
 
 // No shell: the parameters come from the page.
-static void runCommand(const std::string &command, const std::string &pageUrl, const std::string &title, const std::string &manifestUrl, const std::string &duration) {
-    std::thread([=]() {
-        std::string args[] = { command, pageUrl, title, manifestUrl, duration };
-        char *argv[] = { args[0].data(), args[1].data(), args[2].data(), args[3].data(), args[4].data(), nullptr };
+void RunVideoCommand(const std::string &command, const std::vector<std::string> &parameter) {
+    std::thread([command, args = parameter]() mutable {
+        std::string name = command;
+        std::vector<char *> argv = { name.data() };
+        for (auto &arg : args) {
+            argv.push_back(arg.data());
+        }
+        argv.push_back(nullptr);
 
         pid_t pid;
-        int err = posix_spawn(&pid, command.c_str(), nullptr, nullptr, argv, environ);
+        int err = posix_spawn(&pid, command.c_str(), nullptr, nullptr, argv.data(), environ);
         if (err != 0) {
             ERROR("DRM: unable to start {}: {}", command, strerror(err));
             return;
@@ -210,6 +214,6 @@ void DrmInterception::check(const std::string &url, const CefRequest::HeaderMap 
     std::string duration = durationOf(response.text);
     INFO("DRM: {} is protected, length {}, leave the player{}", key, duration.empty() ? "unknown" : duration + " s", call ? " and call " + command : "");
     if (call) {
-        runCommand(command, pageUrl, pageTitle, url, duration);
+        RunVideoCommand(command, { pageUrl, pageTitle, url, duration });
     }
 }

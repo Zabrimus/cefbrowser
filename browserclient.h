@@ -17,6 +17,7 @@ class BrowserClient : public CefClient,
                       public CefLifeSpanHandler,
                       public CefRequestHandler,
                       public CefDisplayHandler,
+                      public CefLoadHandler,
                       public CefFrameHandler {
 
 public:
@@ -41,6 +42,11 @@ public:
 
     // CefDisplayHandler
     CefRefPtr<CefDisplayHandler> GetDisplayHandler() override {
+        return this;
+    }
+
+    // CefLoadHandler
+    CefRefPtr<CefLoadHandler> GetLoadHandler() override {
         return this;
     }
 
@@ -74,6 +80,10 @@ public:
                  int width, int height) override;
 
     // LifeSpanHandler
+    bool OnBeforePopup(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, int popup_id, const CefString& target_url,
+                       const CefString& target_frame_name, CefLifeSpanHandler::WindowOpenDisposition target_disposition, bool user_gesture,
+                       const CefPopupFeatures& popupFeatures, CefWindowInfo& windowInfo, CefRefPtr<CefClient>& client,
+                       CefBrowserSettings& settings, CefRefPtr<CefDictionaryValue>& extra_info, bool* no_javascript_access) override;
     void OnAfterCreated(CefRefPtr<CefBrowser> browser) override;
     bool DoClose(CefRefPtr<CefBrowser> browser) override;
     void OnBeforeClose(CefRefPtr< CefBrowser > browser) override;
@@ -86,6 +96,9 @@ public:
     void OnTitleChange(CefRefPtr<CefBrowser> browser, const CefString& title) override;
     void OnStatusMessage(CefRefPtr<CefBrowser> browser, const CefString& value) override;
     bool OnConsoleMessage(CefRefPtr<CefBrowser> browser, cef_log_severity_t level, const CefString& message, const CefString& source, int line) override;
+
+    // CefLoadHandler
+    void OnLoadStart(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, TransitionType transition_type) override;
 
     // CefFrameHandler
     void OnFrameCreated(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame) override;
@@ -103,6 +116,11 @@ public:
     bool IsVdrWebActive() { return vdrClient != nullptr ? vdrClient->IsWebActive() : true; };
 
 private:
+    void setUserAgent(CefRefPtr<CefBrowser> browser, const std::string& agent, const std::string& language);
+
+    // Prime Video needs another user agent as the HbbTV applications
+    void userAgentForPage(CefRefPtr<CefBrowser> browser, const std::string& url);
+
     void loadUrl(CefRefPtr<CefBrowser> browser, const std::string& url);
 
     // stops the VDR player later, a following call or cancelStopVdrVideo() replaces this one
@@ -147,6 +165,10 @@ private:
     bool videoRunning = false;
     // the transcoder still sends the video of a left page
     bool stopTranscoder = false;
+
+    // the one of the HbbTV applications and whether the one of Prime Video is used instead, UI thread only
+    std::string userAgent;
+    bool primeUserAgent = false;
 
 private:
     IMPLEMENT_REFCOUNTING(BrowserClient);

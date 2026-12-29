@@ -127,7 +127,7 @@ endif
 sources = ['cefbrowser', 'main.cpp', 'mainapp.cpp', 'logger.cpp',
            'browserclient.cpp', 'osdsender.cpp', 'browserserver.cpp', 'moviestream.cpp', 'mserequest.cpp', 'apprequest.cpp',
            'httpinterception.cpp', 'keycodes.cpp', 'trackinginterception.cpp', 'statichandler.cpp', 'jsinterception.cpp',
-           'v8handler.cpp', 'tools.cpp', 'database.cpp', 'xhrinterception.cpp', 'pagemodifier.cpp', 'baseinterception.cpp', 'drminterception.cpp',
+           'v8handler.cpp', 'tools.cpp', 'database.cpp', 'xhrinterception.cpp', 'pagemodifier.cpp', 'baseinterception.cpp', 'drminterception.cpp', 'primevideo.cpp',
            'thrift-services/src-client/VdrClient.cpp', 'thrift-services/src-client/TranscoderClient.cpp',
            'thrift-services/src-gen/CommonService.cpp', 'thrift-services/src-gen/common_types.cpp',
            'thrift-services/src-gen/CefBrowser.cpp', 'thrift-services/src-gen/cefbrowser_types.cpp',
@@ -168,7 +168,7 @@ exe = executable(sources,
                  link_args : get_option('vdrsternelec') ? ['-lrt'] : [],
                  dependencies : deps)
 
-# the command for --joyncommand, next to the browser
+# the command for --joyncommand and --primecommand, next to the browser
 install_data('config/joyn-kodi.py', install_dir : bin_dir, install_mode : 'rwxr-xr-x')
 
 #

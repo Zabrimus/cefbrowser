@@ -1,7 +1,11 @@
 #pragma once
 
 #include <string>
+#include <vector>
 #include "cef_includes.h"
+
+// Starts a command which shows a video instead of VDR. Doesn't wait for its end.
+void RunVideoCommand(const std::string &command, const std::vector<std::string> &parameter);
 
 // VDR can't show a video with DRM. With --joyncommand a command shows the ones of Joyn instead,
 // with Kodi on the same device. The application leaves its player and shows the page before it

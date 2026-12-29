@@ -110,6 +110,16 @@ bool V8Handler::Execute(const CefString &name, CefRefPtr<CefV8Value> object, con
         return i < arguments.size() && arguments[i] != nullptr ? arguments[i] : CefV8Value::CreateUndefined();
     };
 
+    if (name == "PlayPrime") {
+        // only the browser process checks the page and the id of the video
+        if (arg(0)->IsString()) {
+            std::vector<std::string> parameter = { arg(0)->GetStringValue().ToString(),
+                                                   arg(1)->IsString() ? arg(1)->GetStringValue().ToString() : "" };
+            sendMessageToProcess("PlayPrime", parameter);
+        }
+        return true;
+    }
+
     if (name == "StreamVideo") {
         videoMse = false;
 

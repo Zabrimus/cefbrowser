@@ -47,6 +47,7 @@ bool bindAll;
 int remoteDebuggingPort = 0;
 bool measure = false;
 std::string joynCommand;
+std::string primeCommand;
 
 bool ignoreCertificateErrors;
 
@@ -119,6 +120,7 @@ void parseCommandLine(int argc, char *argv[]) {
             { "remotedebug", required_argument, nullptr, 'r' },
             { "measure",     no_argument,       nullptr, 'm' },
             { "joyncommand", required_argument, nullptr, 'j' },
+            { "primecommand", required_argument, nullptr, 'v' },
             { nullptr }
     };
 
@@ -135,7 +137,7 @@ void parseCommandLine(int argc, char *argv[]) {
     staticPath = getexepath();
     staticPath = staticPath.substr(0, staticPath.find_last_of('/'));
 
-    while ((c = getopt_long(argc, argv, "qc:l:z:fp:s:bu:d:a:r:mj:", long_options, &option_index)) != -1)
+    while ((c = getopt_long(argc, argv, "qc:l:z:fp:s:bu:d:a:r:mj:v:", long_options, &option_index)) != -1)
     {
         switch (c)
         {
@@ -217,6 +219,10 @@ void parseCommandLine(int argc, char *argv[]) {
 
             case 'j':
                 joynCommand = optarg;
+                break;
+
+            case 'v':
+                primeCommand = optarg;
                 break;
 
             case 'm':
@@ -381,6 +387,7 @@ int main(int argc, char *argv[]) {
     bParameter.bindAll = bindAll;
     bParameter.measure = measure;
     bParameter.joyn_command = joynCommand;
+    bParameter.prime_command = primeCommand;
     bParameter.user_agent_path = userAgentPath;
 
     // Main browser process

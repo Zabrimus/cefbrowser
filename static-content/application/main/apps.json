@@ -6,6 +6,7 @@
             { "name": "ZDF Mediathek", "url": "http://hbbtv.zdf.de/zdfm3/index.php" },
             { "name": "arte", "url": "http://www.arte.tv/static/hbbtvv3/current/index.xhtml?pf=prod&page=HOME&lang=de_DE" },
             { "name": "Joyn", "url": "https://live.prd.ott.s.joyn.de/?platform=hbbtv&country=de" },
+            { "name": "Prime Video", "url": "https://www.primevideo.com/" },
             { "name": "Das Erste", "url": "http://tv.ardmediathek.de/index.html?client=daserste" },
             { "name": "ONE", "url": "http://tv.ardmediathek.de/index.html?client=one" },
             { "name": "ARD alpha", "url": "http://tv.ardmediathek.de/index.html?client=alpha" },

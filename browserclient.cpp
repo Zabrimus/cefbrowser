@@ -15,6 +15,7 @@
 #include "mserequest.h"
 #include "apprequest.h"
 #include "drminterception.h"
+#include "primevideo.h"
 #include "include/base/cef_callback.h"
 #include "include/wrapper/cef_closure_task.h"
 
@@ -132,6 +133,21 @@ void BrowserClient::OnAfterCreated(CefRefPtr<CefBrowser> browser) {
 
     CefRefPtr<DevToolsMessageObserver> devToolsObserver = new DevToolsMessageObserver();
     registration = browser->GetHost()->AddDevToolsMessageObserver(devToolsObserver);
+}
+
+bool BrowserClient::OnBeforePopup(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, int popup_id, const CefString& target_url,
+                                  const CefString& target_frame_name, CefLifeSpanHandler::WindowOpenDisposition target_disposition, bool user_gesture,
+                                  const CefPopupFeatures& popupFeatures, CefWindowInfo& windowInfo, CefRefPtr<CefClient>& client,
+                                  CefBrowserSettings& settings, CefRefPtr<CefDictionaryValue>& extra_info, bool* no_javascript_access) {
+    // there is only one window, a link of Prime Video for a new one replaces the page
+    if (!PrimeVideo::IsPage(browser->GetMainFrame()->GetURL().ToString())) {
+        return false;
+    }
+    std::string url = target_url.ToString();
+    if (user_gesture && startsWith(url, "https://")) {
+        loadUrl(browser, url);
+    }
+    return true;
 }
 
 // window.close() of a page must not close the only browser, nothing creates a new one.
@@ -258,6 +274,12 @@ bool BrowserClient::OnProcessMessageReceived(CefRefPtr<CefBrowser> browser, CefR
         } else {
             ERROR("BrowserClient::OnProcessMessageReceived: StartApp without channelId or appId");
         }
+    } else if (message->GetName().ToString() == "PlayPrime") {
+        auto args = message->GetArgumentList();
+        if (args->GetSize() == 2 && frame != nullptr && frame->IsMain()) {
+            PrimeVideo::Play(bParam.prime_command, frame->GetURL().ToString(), args->GetString(0).ToString(), args->GetString(1).ToString());
+        }
+        return true;
     } else if (message->GetName().ToString() == "VideoStopped") {
         // the page has stopped the transcoder
         videoRunning = false;
@@ -348,6 +370,9 @@ void BrowserClient::loadUrl(CefRefPtr<CefBrowser> browser, const std::string& ur
     // the new page starts with the default keyset
     currentKeySet = KEYSET_DEFAULT;
 
+    // before the request, OnBeforeBrowse is too late for it
+    userAgentForPage(browser, url);
+
     // load url
     browser->GetMainFrame()->LoadURL(url);
 }
@@ -388,6 +413,18 @@ CefRefPtr<CefResourceRequestHandler> BrowserClient::GetResourceRequestHandler(Ce
 
     if (logger->isTraceEnabled() && !blockThis) {
         TRACE("Request URL: {}", url);
+    }
+
+    // Prime Video: nothing to change, and the cookies of the account belong only into the browser
+    bool mainNavigation = request->GetResourceType() == RT_MAIN_FRAME;
+    auto primeFrame = browser && !mainNavigation ? browser->GetMainFrame() : nullptr;
+    if (PrimeVideo::IsPage(mainNavigation ? url : primeFrame ? primeFrame->GetURL().ToString() : request_initiator.ToString())) {
+        // the player of the page can't show anything, neither a video nor a preview
+        if (PrimeVideo::IsPlayerRequest(url)) {
+            DEBUG("Prime Video: the player of the page asks for a video -> cancel");
+            return new CancelRequest();
+        }
+        return nullptr;
     }
 
     if (url.find("amazon.de") != std::string::npos) {
@@ -530,7 +567,17 @@ bool BrowserClient::OnBeforeBrowse(CefRefPtr<CefBrowser> browser, CefRefPtr<CefF
         return true;
     }
 
+    if (frame->IsMain()) {
+        userAgentForPage(browser, request->GetURL().ToString());
+    }
+
     return false;
+}
+
+void BrowserClient::OnLoadStart(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, TransitionType transition_type) {
+    if (frame->IsMain() && PrimeVideo::IsPage(frame->GetURL().ToString())) {
+        PrimeVideo::AddScript(frame, bParam.static_path);
+    }
 }
 
 void BrowserClient::OnRenderProcessTerminated(CefRefPtr<CefBrowser> browser, TerminationStatus status, int error_code, const CefString& error_string) {
@@ -613,10 +660,34 @@ void BrowserClient::OnMainFrameChanged(CefRefPtr<CefBrowser> browser, CefRefPtr<
 }
 
 void BrowserClient::ChangeUserAgent(CefRefPtr<CefBrowser> browser, std::string agent) {
+    userAgent = agent;
+    primeUserAgent = false;
+    setUserAgent(browser, agent, "");
+}
+
+void BrowserClient::userAgentForPage(CefRefPtr<CefBrowser> browser, const std::string& url) {
+    bool prime = PrimeVideo::IsPage(url);
+    if (prime == primeUserAgent) {
+        return;
+    }
+
+    primeUserAgent = prime;
+    if (prime) {
+        setUserAgent(browser, PrimeVideo::USER_AGENT, "de-DE,de");
+    } else {
+        // empty: the one of the settings
+        setUserAgent(browser, userAgent, "");
+    }
+}
+
+void BrowserClient::setUserAgent(CefRefPtr<CefBrowser> browser, const std::string& agent, const std::string& language) {
     DEBUG("Change User Agent to {}", agent);
 
     CefRefPtr<CefDictionaryValue> params = CefDictionaryValue::Create();
     params->SetString("userAgent", agent);
+    if (!language.empty()) {
+        params->SetString("acceptLanguage", language);
+    }
 
     int status = browser->GetHost()->ExecuteDevToolsMethod(0, "Network.setUserAgentOverride", params);
     DEBUG("Status: {}", status);
