@@ -101,18 +101,19 @@ Log entries will be written to stdout/stderr.
 - Das Erste
 - ZDF
 
-#### Tested installation of cefbrowser in VDR*ELEC/CE-20/21
-Install at first the precompiled cef binaries:
-```install.sh -c <URL>```
-Where correct <URL> can be found at https://github.com/Zabrimus/VDRSternELEC/releases. 
-Choose one of:
+#### Tested installation of cefbrowser in VDR*ELEC
+Two zip files of https://github.com/Zabrimus/VDRSternELEC/releases are needed, choose the ones for your system:
 ```
-cef-126.2.7-aarch64.zip  
-cef-126.2.7-arm.zip      
-cef-126.2.7-x86_64.zip
-```   
-The choice depends on your system.
-Copy the zip to ```/storage/.update``` and call ```/usr/local/bin/install.sh -c``` 
+<system>-addon.cefruntime-<version>.zip     the CEF binaries
+<system>-addon.cefbrowser-<version>.zip     cefbrowser
+```
+Install both with
+```
+install.sh -R <URL of cefruntime>
+install.sh -c <URL of cefbrowser>
+```
+Without an URL the files ```/storage/.update/addon-cefruntime.zip``` and ```/storage/.update/addon-cefbrowser.zip```
+are used. A cefbrowser built with another version of CEF needs the matching cefruntime too.
 
 Start the script ```/usr/local/bin/install.sh -w```
 This script installs all necessary files.
