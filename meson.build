@@ -1,5 +1,5 @@
 project('cefbrowser', 'cpp', 'c',
-  version : '0.1',
+  version : '1.1',
   default_options : ['warning_level=1', 'cpp_std=c++20', 'default_library=static', 'optimization=3', 'buildtype=debug' ],
   meson_version: '>=0.63.0')
 
