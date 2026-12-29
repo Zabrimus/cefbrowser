@@ -1,5 +1,7 @@
 /analyze/
 /subprojects/cef/
+/subprojects/cef-*/
+/subprojects/cef_download.*/
 /subprojects/packagecache/
 /subprojects/spdlog-1.15.0/
 /subprojects/mINI-0.9.14/

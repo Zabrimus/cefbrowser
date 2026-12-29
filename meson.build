@@ -24,7 +24,7 @@ CXX = meson.get_compiler('cpp')
 cef_libdir = get_option('cef_libdir')
 
 if cef_libdir == ''
-    run_command('./setup.sh', arch, meson.current_build_dir(), check: false)
+    run_command('./setup.sh', arch, meson.current_build_dir(), check: true)
     cef_libdir = meson.project_source_root() / 'subprojects' / 'cef' / 'Release'
 endif
 
