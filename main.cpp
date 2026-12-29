@@ -88,6 +88,8 @@ void signal_handler(int signal)
 
     CefRefPtr<CefBrowser> browser = getCurrentBrowser();
     if (browser) {
+        // DoClose keeps the current browser open
+        setCurrentBrowser(nullptr);
         browser->GetHost()->CloseBrowser(true);
     }
     app = nullptr;

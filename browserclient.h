@@ -75,6 +75,7 @@ public:
 
     // LifeSpanHandler
     void OnAfterCreated(CefRefPtr<CefBrowser> browser) override;
+    bool DoClose(CefRefPtr<CefBrowser> browser) override;
     void OnBeforeClose(CefRefPtr< CefBrowser > browser) override;
 
     // RequestHandler
