@@ -462,6 +462,9 @@ CefRefPtr<CefResourceRequestHandler> BrowserClient::GetResourceRequestHandler(Ce
             case RT_NAVIGATION_PRELOAD_SUB_FRAME:
                 TRACE("GetResourceRequestHandler: RT_NAVIGATION_PRELOAD_SUB_FRAME, Method: {}", request->GetMethod().ToString());
                 break;
+            default:
+                // e.g. RT_NUM_VALUES, which is no type and only available in newer versions of CEF
+                break;
         }
     }
 
