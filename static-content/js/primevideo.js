@@ -3,7 +3,7 @@
 //
 // arrows   move the focus
 // OK       opens the focused element, plays an episode
-// Back     closes a dialog or leaves the page
+// Back     closes a menu or dialog or leaves the page
 // Play     plays the video of the page, or the episode with the focus
 //
 // VDR can't show the videos: cefPlayPrime gives the id of the video to the command of
@@ -74,6 +74,7 @@
         // Back within the page or to a page still in memory
         ['popstate', 'pageshow'].forEach(function(name) {
             window.addEventListener(name, function() {
+                keyPressed = false;
                 setTimeout(function() { restoreFocus(20); }, 300);
             });
         });
@@ -91,6 +92,10 @@
 
     // a tile has several links to the same page, it is one element for the user
     function areaOf(element) {
+        // the list of the seasons: an invisible input, only its label can be seen
+        if (element.matches('input[aria-haspopup]') && element.labels.length > 0) {
+            return element.labels[0];
+        }
         return element.closest(CARD) || element.closest(EPISODE) || element;
     }
 
@@ -104,17 +109,21 @@
         return 'cef-prime-focus ' + location.pathname;
     }
 
+    // until the next key: the page may replace its content once more
+    var keyPressed = false;
+
     function restoreFocus(tries) {
         var link = sessionStorage.getItem(focusKey());
-        if (!link || tries === 0 || current()) {
+        if (!link || tries === 0 || keyPressed) {
             return;
         }
-        var element = Array.from(document.links).find(function(a) { return linkId(a) === link; });
-        if (element) {
-            focus(element);
-        } else {
-            setTimeout(function() { restoreFocus(tries - 1); }, 250);
+        if (!current()) {
+            var element = Array.from(document.links).find(function(a) { return linkId(a) === link; });
+            if (element) {
+                focus(element);
+            }
         }
+        setTimeout(function() { restoreFocus(tries - 1); }, 250);
     }
 
     // without the parameters, they change with every request
@@ -170,14 +179,73 @@
         return !!top && !element.contains(top) && !top.contains(element) && areaOf(top) !== element;
     }
 
+    // The page gives also boxes the focus, but only their content is of interest
+    function isBox(element) {
+        return element.matches('[tabindex]:not(a, button, input, select, textarea, [role=button], ' + EPISODE + ')') &&
+            element.querySelector('a[href], button') !== null;
+    }
+
+    // ---- menus: {trigger, box}, the arrows stay in an open one
+
+    var menu = null;
+
+    function openMenu() {
+        if (menu && (!menu.trigger.isConnected || menu.trigger.getAttribute('aria-expanded') !== 'true')) {
+            menu = null;
+        }
+        return menu;
+    }
+
+    function hover(element, inside) {
+        var names = inside ? ['pointerover', 'mouseover'] : ['pointerout', 'mouseout'];
+        element.dispatchEvent(new PointerEvent(names[0], { bubbles: true, pointerType: 'mouse', relatedTarget: document.body }));
+        element.dispatchEvent(new MouseEvent(names[1], { bubbles: true, relatedTarget: document.body }));
+    }
+
+    // Some menus open below a mouse, the others with a click
+    function toggleMenu(trigger) {
+        var expanded = trigger.getAttribute('aria-expanded');
+        hover(trigger, expanded !== 'true');
+        setTimeout(function() {
+            if (trigger.getAttribute('aria-expanded') === expanded) {
+                trigger.click();
+            }
+            setTimeout(function() { enterMenu(trigger); }, 300);
+        }, 150);
+    }
+
+    function enterMenu(trigger) {
+        if (!trigger.isConnected || trigger.getAttribute('aria-expanded') !== 'true') {
+            return;
+        }
+        // the smallest element which contains the trigger and the entries
+        for (var box = trigger.parentElement, i = 0; box && i < 4; box = box.parentElement, i++) {
+            var entry = Array.from(box.querySelectorAll(FOCUSABLE)).find(function(e) {
+                return e !== trigger && !trigger.contains(e) && !isBox(e) && isVisible(e);
+            });
+            if (entry) {
+                menu = { trigger: trigger, box: box };
+                focus(entry);
+                return;
+            }
+        }
+    }
+
+    function closeMenu() {
+        var trigger = menu.trigger;
+        menu = null;
+        focus(trigger);
+        toggleMenu(trigger);
+    }
+
     // [the element for the focus, its rectangle]
     function candidates() {
-        var root = dialog() || document;
+        var root = dialog() || openMenu() && menu.box || document;
         var cards = new Set();
         var result = [];
 
         root.querySelectorAll(FOCUSABLE + ', ' + EPISODE).forEach(function(element) {
-            if (element.disabled || element.tabIndex < 0 && !element.matches('a, button, ' + EPISODE) || element.closest('[inert]')) {
+            if (element.disabled || element.tabIndex < 0 && !element.matches('a, button, ' + EPISODE) || element.closest('[inert]') || isBox(element)) {
                 return;
             }
             var area = areaOf(element);
@@ -279,6 +347,10 @@
             if (vertical) {
                 ahead = sign > 0 ? r.top - from.bottom : from.top - r.bottom;
                 beside = gap(from.left, from.right, r.left, r.right);
+                // another column at the same height: it is beside, not above or below
+                if (beside > 0 && ahead < 0) {
+                    return;
+                }
                 // the hidden part of a row
                 if (r.right <= 0 || r.left >= innerWidth) {
                     return;
@@ -298,7 +370,7 @@
             if (centre * sign <= 0 || ahead < -size / 2) {
                 return;
             }
-            var score = Math.max(ahead, 0) + (vertical ? beside * 0.5 + Math.abs(r.left - from.left) * 0.02 : beside);
+            var score = Math.max(ahead, 0) + (vertical ? beside + Math.abs(r.left - from.left) * 0.02 : beside);
             if (score < bestScore) {
                 bestScore = score;
                 best = c[0];
@@ -313,7 +385,7 @@
                 arrow.click();
                 setTimeout(function() { focusBanner(banner); }, 700);
             }
-        } else if (vertical) {
+        } else if (vertical && !openMenu()) {
             // the page loads more, or a text without links
             scrollBy({ top: sign * innerHeight / 2 });
         }
@@ -462,11 +534,24 @@
 
     // window: before all functions of the page
     window.addEventListener('keydown', function(event) {
+        keyPressed = true;
         var element = current();
-        if (event.key === 'Enter' && element && element.matches(EPISODE)) {
+        if (event.key === 'Enter' && element && !element.matches('select, textarea')) {
+            // The key of the remote control has no character. A button needs it, a link doesn't.
             event.preventDefault();
             event.stopImmediatePropagation();
-            play(videoOf(element));
+            if (event.repeat) {
+                return;
+            }
+            if (element.matches(EPISODE)) {
+                play(videoOf(element));
+            } else if (element.hasAttribute('aria-expanded') && element.matches('button, [role=button]')) {
+                toggleMenu(element);
+            } else if (!isText(element)) {
+                element.click();
+            } else if (element.form) {
+                element.form.requestSubmit();
+            }
             return;
         }
         if (!/^Arrow(Left|Right|Up|Down)$/.test(event.key)) {
@@ -481,6 +566,10 @@
     }, true);
 
     function back() {
+        if (openMenu()) {
+            closeMenu();
+            return;
+        }
         if (dialog()) {
             var before = dialog();
             var escape = { key: 'Escape', code: 'Escape', keyCode: 27, which: 27, bubbles: true, cancelable: true };
