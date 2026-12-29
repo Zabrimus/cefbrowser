@@ -134,6 +134,22 @@ void BrowserClient::OnAfterCreated(CefRefPtr<CefBrowser> browser) {
     registration = browser->GetHost()->AddDevToolsMessageObserver(devToolsObserver);
 }
 
+// window.close() of a page must not close the only browser, nothing creates a new one.
+// HbbTV pages never get here, the polyfill ends the application instead.
+bool BrowserClient::DoClose(CefRefPtr<CefBrowser> browser) {
+    LOG_CURRENT_THREAD();
+
+    CefRefPtr<CefBrowser> current = getCurrentBrowser();
+    if (!current || !browser->IsSame(current)) {
+        // cefbrowser is being stopped
+        return false;
+    }
+
+    INFO("The page wants to close the browser, load the blank page instead");
+    CefPostTask(TID_UI, base::BindOnce(&BrowserClient::loadUrl, CefRefPtr<BrowserClient>(this), browser, std::string(BLANK_PAGE)));
+    return true;
+}
+
 void BrowserClient::OnBeforeClose(CefRefPtr<CefBrowser> browser) {
     LOG_CURRENT_THREAD();
     TRACE("BrowserClient::OnBeforeClose");

@@ -259,6 +259,11 @@
 
     window.Application = Application;
 
+    // e.g. "Joyn beenden": only the application ends, not the browser
+    window.close = function () {
+        Application.prototype.destroyApplication.call({});
+    };
+
     // 7.3.1  The application/oipfConfiguration embedded object --------------------
     window.oipfConfiguration = window.oipfConfiguration || {};
 
