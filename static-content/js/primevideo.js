@@ -2,8 +2,8 @@
 // every page of Prime Video and Amazon.
 //
 // arrows   move the focus
-// OK       opens the focused element, plays an episode
-// Back     closes a menu or dialog or leaves the page
+// OK       opens the focused element, plays an episode, shows a keyboard for a text field
+// Back     closes the keyboard, a menu or dialog or leaves the page
 // Play     plays the video of the page, or the episode with the focus
 //
 // VDR can't show the videos: cefPlayPrime gives the id of the video to the command of
@@ -59,7 +59,16 @@
             '#cef-prime-focus { position: fixed; z-index: 2147483646; pointer-events: none; box-sizing: border-box;' +
             ' border: 4px solid #ffd000; border-radius: 6px; box-shadow: 0 0 0 2px #000; display: none; }' +
             '#cef-prime-message { position: fixed; z-index: 2147483647; left: 50%; bottom: 60px; transform: translateX(-50%);' +
-            ' padding: 16px 32px; border-radius: 8px; background: #10141f; color: #fff; font: 24px sans-serif; display: none; }';
+            ' padding: 16px 32px; border-radius: 8px; background: #10141f; color: #fff; font: 24px sans-serif; display: none; }' +
+            '#cef-prime-keyboard { position: fixed; inset: auto auto 2vh 50%; transform: translateX(-50%); z-index: 2147483647;' +
+            ' width: 62vw; margin: 0; padding: 1vw; border: 2px solid #ffd000; border-radius: 1vw; box-sizing: border-box;' +
+            ' background: #10141f; color: #fff; font: 1.5vw sans-serif; }' +
+            '#cef-prime-keyboard .cef-text { height: 2.8vw; line-height: 2.8vw; margin-bottom: .6vw; padding: 0 .8vw; background: #fff;' +
+            ' color: #000; border-radius: .4vw; white-space: pre; overflow: hidden; display: flex; justify-content: flex-end; }' +
+            '#cef-prime-keyboard .cef-text span { flex: 1 0 auto; border: 0; }' +
+            '#cef-prime-keyboard .cef-keys { display: grid; grid-template-columns: repeat(11, 1fr); gap: .4vw; }' +
+            '#cef-prime-keyboard .cef-keys div { height: 2.8vw; line-height: 2.8vw; text-align: center; background: #2b3348; border-radius: .4vw; }' +
+            '#cef-prime-keyboard .cef-keys div.cef-selected { background: #ffd000; color: #000; }';
         document.head.appendChild(style);
 
         frame = document.createElement('div');
@@ -526,6 +535,195 @@
         play(videoOf(button));
     }, true);
 
+    // ---- keyboard on the screen
+
+    var LAYOUTS = {
+        lower: ['1234567890ß', 'qwertzuiopü', 'asdfghjklöä', 'yxcvbnm.-_@'],
+        upper: ['1234567890ẞ', 'QWERTZUIOPÜ', 'ASDFGHJKLÖÄ', 'YXCVBNM.-_@'],
+        signs: ['1234567890€', '!"#$%&\'()*+', ',-./:;<=>?@', '[\\]^_`{|}~§']
+    };
+    // [name, columns], the last row of all layouts
+    var FUNCTIONS = [['shift', 2], ['signs', 2], ['space', 3], ['delete', 2], ['done', 2]];
+    var COLUMNS = 11;
+
+    var keyboard = null;    // {field, layout, row, column, box}
+
+    function hasKeyboard(element) {
+        return element.matches('textarea, input:not([type]), input[type=text], input[type=search], input[type=email], input[type=password], ' +
+            'input[type=tel], input[type=url], input[type=number]') && !element.readOnly;
+    }
+
+    function openKeyboard(field) {
+        var box = document.createElement('div');
+        box.id = 'cef-prime-keyboard';
+        box.setAttribute('popover', 'manual');
+        document.documentElement.appendChild(box);
+        // above the dialogs of the page, too
+        box.showPopover();
+        keyboard = { field: field, layout: 'lower', row: 1, column: 0, box: box };
+        drawKeyboard();
+
+        var hidden = field.getBoundingClientRect().bottom + 20 - box.getBoundingClientRect().top;
+        if (hidden > 0) {
+            scrollBy({ top: hidden });
+        }
+    }
+
+    function closeKeyboard() {
+        keyboard.box.remove();
+        keyboard = null;
+    }
+
+    // the page may have replaced its text field
+    function keyboardField() {
+        if (!keyboard.field.isConnected && current() && hasKeyboard(current())) {
+            keyboard.field = current();
+        }
+        return keyboard.field;
+    }
+
+    function functionAt(column) {
+        for (var i = 0, end = 0; i < FUNCTIONS.length; i++) {
+            end += FUNCTIONS[i][1];
+            if (column < end) {
+                return i;
+            }
+        }
+    }
+
+    function drawKeyboard() {
+        var field = keyboardField();
+        var rows = LAYOUTS[keyboard.layout];
+        var names = {
+            shift: keyboard.layout === 'upper' ? 'abc' : 'ABC',
+            signs: keyboard.layout === 'signs' ? 'abc' : '#+=',
+            space: 'Leerzeichen',
+            delete: 'Löschen',
+            done: nextField(field) ? 'Weiter' : 'Fertig'
+        };
+
+        var text = document.createElement('div');
+        text.className = 'cef-text';
+        var content = document.createElement('span');
+        content.textContent = (field.type === 'password' ? '•'.repeat(field.value.length) : field.value) + '|';
+        text.appendChild(content);
+
+        var keys = document.createElement('div');
+        keys.className = 'cef-keys';
+        function add(name, columns, selected) {
+            var key = document.createElement('div');
+            key.textContent = name;
+            key.style.gridColumn = 'span ' + columns;
+            key.classList.toggle('cef-selected', selected);
+            keys.appendChild(key);
+        }
+        rows.forEach(function(row, y) {
+            Array.from(row).forEach(function(character, x) {
+                add(character, 1, y === keyboard.row && x === keyboard.column);
+            });
+        });
+        FUNCTIONS.forEach(function(f, i) {
+            add(names[f[0]], f[1], keyboard.row === rows.length && functionAt(keyboard.column) === i);
+        });
+        keyboard.box.replaceChildren(text, keys);
+    }
+
+    // The page must notice it: some replace the setter of their fields
+    function setText(field, value) {
+        if (field.maxLength >= 0 && value.length > field.maxLength) {
+            return;
+        }
+        var type = field.matches('textarea') ? HTMLTextAreaElement : HTMLInputElement;
+        Object.getOwnPropertyDescriptor(type.prototype, 'value').set.call(field, value);
+        field.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText' }));
+    }
+
+    function nextField(field) {
+        return field.form && Array.from(field.form.elements).find(function(e) {
+            return e !== field && hasKeyboard(e) && !e.disabled && e.value === '' && isVisible(e) &&
+                (field.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING);
+        }) || null;
+    }
+
+    function finishText() {
+        var field = keyboardField();
+        var next = nextField(field);
+        closeKeyboard();
+        field.dispatchEvent(new Event('change', { bubbles: true }));
+        if (next) {
+            focus(next);
+            openKeyboard(next);
+        } else if (field.form) {
+            var button = Array.from(field.form.elements).find(function(e) {
+                return e.type === 'submit' && !e.disabled && isVisible(e);
+            });
+            if (button) {
+                button.click();
+            } else {
+                field.form.requestSubmit();
+            }
+        }
+    }
+
+    function pressKey(repeat) {
+        var field = keyboardField();
+        var rows = LAYOUTS[keyboard.layout];
+        var name = keyboard.row === rows.length ? FUNCTIONS[functionAt(keyboard.column)][0] : '';
+        if (repeat && name !== 'delete') {
+            return;
+        }
+        switch (name) {
+            case 'shift':
+                keyboard.layout = keyboard.layout === 'upper' ? 'lower' : 'upper';
+                break;
+            case 'signs':
+                keyboard.layout = keyboard.layout === 'signs' ? 'lower' : 'signs';
+                break;
+            case 'space':
+                setText(field, field.value + ' ');
+                break;
+            case 'delete':
+                setText(field, Array.from(field.value).slice(0, -1).join(''));
+                break;
+            case 'done':
+                finishText();
+                return;
+            default:
+                setText(field, field.value + rows[keyboard.row][keyboard.column]);
+        }
+        drawKeyboard();
+    }
+
+    function moveKey(key) {
+        var rows = LAYOUTS[keyboard.layout].length + 1;
+        if (key === 'ArrowUp' || key === 'ArrowDown') {
+            keyboard.row = (keyboard.row + (key === 'ArrowDown' ? 1 : -1) + rows) % rows;
+        } else {
+            var step = key === 'ArrowRight' ? 1 : -1;
+            var before = functionAt(keyboard.column);
+            do {
+                keyboard.column = (keyboard.column + step + COLUMNS) % COLUMNS;
+            } while (keyboard.row === rows - 1 && functionAt(keyboard.column) === before);
+        }
+        drawKeyboard();
+    }
+
+    // true: the key was for the keyboard
+    function keyboardKey(event) {
+        if (!keyboardField().isConnected) {
+            closeKeyboard();
+            return false;
+        }
+        if (event.key === 'Enter') {
+            pressKey(event.repeat);
+        } else if (/^Arrow(Left|Right|Up|Down)$/.test(event.key)) {
+            moveKey(event.key);
+        } else {
+            return false;
+        }
+        return true;
+    }
+
     // ---- keys
 
     function isText(element) {
@@ -535,8 +733,13 @@
     // window: before all functions of the page
     window.addEventListener('keydown', function(event) {
         keyPressed = true;
+        if (keyboard && keyboardKey(event)) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            return;
+        }
         var element = current();
-        if (event.key === 'Enter' && element && !element.matches('select, textarea')) {
+        if (event.key === 'Enter' && element && !element.matches('select')) {
             // The key of the remote control has no character. A button needs it, a link doesn't.
             event.preventDefault();
             event.stopImmediatePropagation();
@@ -547,10 +750,10 @@
                 play(videoOf(element));
             } else if (element.hasAttribute('aria-expanded') && element.matches('button, [role=button]')) {
                 toggleMenu(element);
-            } else if (!isText(element)) {
+            } else if (hasKeyboard(element)) {
+                openKeyboard(element);
+            } else {
                 element.click();
-            } else if (element.form) {
-                element.form.requestSubmit();
             }
             return;
         }
@@ -565,7 +768,19 @@
         move(event.key);
     }, true);
 
+    // the search moves the selection of its suggestions with it
+    window.addEventListener('keyup', function(event) {
+        if (keyboard) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+        }
+    }, true);
+
     function back() {
+        if (keyboard) {
+            closeKeyboard();
+            return;
+        }
         if (openMenu()) {
             closeMenu();
             return;

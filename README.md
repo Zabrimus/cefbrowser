@@ -95,7 +95,8 @@ It's up to you to decide what you want to use and test ;)
 -v / --primecommand </path/to/command> Plays the videos of Amazon Prime Video, an
          entry of the application list. The browser shows its website, controlled with
          the arrows, OK, Back and Play (plays the video of the page or the episode with
-         the focus). The videos have DRM, so the command is called instead of a player.
+         the focus). OK on a text field opens a keyboard on the screen, e.g. to search.
+         The videos have DRM, so the command is called instead of a player.
          Its parameters are the url of the page, the title and the id of the video.
          config/joyn-kodi.py is the command for VDR*ELEC, too. It needs the add-on
          "Amazon VOD" in Kodi, signed in. The browser itself needs no account, but then
