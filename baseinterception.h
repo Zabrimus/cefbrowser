@@ -60,3 +60,22 @@ private:
 
     IMPLEMENT_REFCOUNTING(BaseInterception);
 };
+
+// everything of a host without https except the page itself (HttpInterception)
+class HttpOnlyInterception : public BaseInterception {
+public:
+    // an own pool, a shared one must not be used by several threads
+    HttpOnlyInterception() : BaseInterception("HttpOnlyInterception", cpr::ConnectionPool()) {}
+
+    static bool IsHttpOnly(const std::string &url);
+
+    CefResourceRequestHandler::ReturnValue
+    OnBeforeResourceLoad(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefRefPtr<CefRequest> request,
+                         CefRefPtr<CefCallback> callback) override;
+
+protected:
+    void modifyResponse() override;
+
+private:
+    IMPLEMENT_REFCOUNTING(HttpOnlyInterception);
+};

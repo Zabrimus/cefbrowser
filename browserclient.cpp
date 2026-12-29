@@ -508,6 +508,11 @@ CefRefPtr<CefResourceRequestHandler> BrowserClient::GetResourceRequestHandler(Ce
         return new HttpInterception(bParam.static_path, blockThis, pool);
     }
 
+    /* a server which redirects https to http, although Chromium allows only https */
+    if (HttpOnlyInterception::IsHttpOnly(url)) {
+        return new HttpOnlyInterception();
+    }
+
     TRACE("No special handler for request URL: {}", url);
 
     return nullptr;
