@@ -113,6 +113,12 @@ void BrowserApp::OnBeforeCommandLineProcessing(const CefString& process_type, Ce
         command_line->AppendSwitch("disable-gpu-compositing");
         command_line->AppendSwitch("in-process-gpu");
 
+        // Chromium opens the graphics card nevertheless once at the start, only to look at it.
+        // With some versions of the nVidia driver each close causes a warning in the kernel log.
+        if (!command_line->HasSwitch("render-node-override")) {
+            command_line->AppendSwitchWithValue("render-node-override", "/dev/null");
+        }
+
         // software raster: use all cores (Chromium uses at most 4), unless set on the command line
         if (!command_line->HasSwitch("num-raster-threads")) {
             unsigned int cores = std::thread::hardware_concurrency();
