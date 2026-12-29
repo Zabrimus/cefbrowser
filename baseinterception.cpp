@@ -1,3 +1,6 @@
+#include <mutex>
+#include <set>
+#include <thread>
 #include "baseinterception.h"
 #include "json.hpp"
 #include "cpr/api.h"
@@ -5,6 +8,55 @@
 #include "cpr/ssl_options.h"
 #include "logger.h"
 #include "tools.h"
+
+// Hosts which redirect https to the same URL with http. Chromium changes http to https
+// again if the domain is on its HSTS preload list (e.g. hbbtv.tagesschau.de): an endless
+// loop. libcurl has no such list, so the content is loaded here and served as https.
+static std::mutex httpOnlyMutex;
+static std::set<std::string> httpOnlyHosts;
+
+static std::string hostOf(const std::string &url) {
+    size_t start = url.find("://");
+    if (start == std::string::npos) {
+        return "";
+    }
+    start += 3;
+    return url.substr(start, url.find_first_of("/?#", start) - start);
+}
+
+static bool isRedirectToHttp(const std::string &from, const std::string &to) {
+    return startsWith(from, "https://") && startsWith(to, "http://") && from.compare(8, std::string::npos, to, 7, std::string::npos) == 0;
+}
+
+bool HttpOnlyInterception::IsHttpOnly(const std::string &url) {
+    std::lock_guard<std::mutex> lock(httpOnlyMutex);
+    return !httpOnlyHosts.empty() && httpOnlyHosts.count(hostOf(url)) > 0;
+}
+
+// Scripts, images and data of the page: many of them, the download shall not block the IO thread.
+CefResourceRequestHandler::ReturnValue HttpOnlyInterception::OnBeforeResourceLoad(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefRefPtr<CefRequest> request, CefRefPtr<CefCallback> callback) {
+    CefRefPtr<HttpOnlyInterception> self(this);
+    std::thread([self, browser, frame, request, callback]() {
+        if (self->BaseInterception::OnBeforeResourceLoad(browser, frame, request, callback) == RV_CONTINUE) {
+            callback->Continue();
+        } else {
+            callback->Cancel();
+        }
+    }).detach();
+
+    return RV_CONTINUE_ASYNC;
+}
+
+void HttpOnlyInterception::modifyResponse() {
+    std::string type = cprResponse.header["Content-Type"];
+    mimeType = type.substr(0, type.find(';'));
+
+    // libcurl has decoded the data already
+    cprResponse.header.erase("Content-Encoding");
+    cprResponse.header.erase("Transfer-Encoding");
+    cprResponse.header["Content-Length"] = std::to_string(cprResponse.text.length());
+    cprResponse.downloaded_bytes = (cpr::cpr_off_t) cprResponse.text.length();
+}
 
 // CefResourceRequestHandler
 CefResourceRequestHandler::ReturnValue BaseInterception::OnBeforeResourceLoad(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefRefPtr<CefRequest> request, CefRefPtr<CefCallback> callback) {
@@ -63,6 +115,13 @@ CefResourceRequestHandler::ReturnValue BaseInterception::OnBeforeResourceLoad(Ce
         return RV_CANCEL;
     }
 
+    if (isRedirectToHttp(requestUrl, cprResponse.url.str())) {
+        std::lock_guard<std::mutex> lock(httpOnlyMutex);
+        if (httpOnlyHosts.insert(hostOf(requestUrl)).second) {
+            INFO("{} offers only http, load its content without Chromium", hostOf(requestUrl));
+        }
+    }
+
     logResponseHeaders();
     modifyResponse();
 
@@ -103,7 +162,7 @@ void BaseInterception::GetResponseHeaders(CefRefPtr<CefResponse> response, int64
     // scripts and data with it. Point CEF at the final URL and let it ask again
     // from there, so document and sub resources share one origin.
     const std::string &finalUrl = cprResponse.url.str();
-    if (!finalUrl.empty() && finalUrl != requestUrl) {
+    if (!finalUrl.empty() && finalUrl != requestUrl && !isRedirectToHttp(requestUrl, finalUrl)) {
         redirectUrl = finalUrl;
         return;
     }
