@@ -26,6 +26,10 @@ meson install
 ```
 The whole binary including all necessary files/libs exists in folder ```build/Release```.
 
+An update of CEF needs no manual steps: the next build notices the new version in ```setup.sh``` and downloads it.
+The previous one is kept as ```subprojects/cef-<version>-<arch>``` and used again if it is needed, e.g. after a
+change of the branch. If not, it can be deleted.
+
 With ```meson setup -Drelease_dir=false build``` cefbrowser is installed into the ```bindir``` of the prefix
 instead, its static content into ```staticdir``` (```<prefix>/cefbrowser``` by default). The browser writes
 to the static content, so it must be writable; cefbrowser needs it as ```--staticPath```.
