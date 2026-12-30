@@ -87,19 +87,13 @@ static const char *typeOf(CefRequest::ResourceType type) {
     }
 }
 
-void AdBlocker::Init(const std::string &directory, const std::string &staticPath) {
-    std::string lists = directory;
-    if (lists.empty()) {
-        lists = staticPath + "/adblock";
-        std::error_code error;
-        if (!std::filesystem::is_directory(lists, error)) {
-            INFO("AdBlocker: no filter lists, nothing is blocked");
-            return;
-        }
+void AdBlocker::Init(const std::string &directory) {
+    if (directory.empty()) {
+        return;
     }
 
     // the big lists take some time, the start shall not wait for them
-    std::thread(loadLists, lists).detach();
+    std::thread(loadLists, directory).detach();
 }
 
 bool AdBlocker::IsBlocked(CefRefPtr<CefBrowser> browser, CefRefPtr<CefRequest> request, const std::string &initiator) {
@@ -134,7 +128,7 @@ bool AdBlocker::IsBlocked(CefRefPtr<CefBrowser> browser, CefRefPtr<CefRequest> r
 
 #else
 
-void AdBlocker::Init(const std::string &directory, const std::string &) {
+void AdBlocker::Init(const std::string &directory) {
     if (!directory.empty()) {
         ERROR("AdBlocker: cefbrowser is built without adblock-rust, the filter lists in {} are not used", directory);
     }

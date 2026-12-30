@@ -511,7 +511,7 @@ int main(int argc, char *argv[]) {
     // Initialize CEF for the browser process. The first browser instance will be created in CefBrowserProcessHandler::OnContextInitialized() after CEF has been initialized.
     CefInitialize(main_args, settings, app, nullptr);
 
-    AdBlocker::Init(adblockPath, staticPath);
+    AdBlocker::Init(adblockPath);
 
     struct sigaction sigIntHandler;
 

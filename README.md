@@ -103,8 +103,8 @@ It's up to you to decide what you want to use and test ;)
          it doesn't show personal lists. Buying, trailers and live channels aren't
          supported.
 -k / --adblock </path/to/directory> Blocks the requests which match the filter lists
-         (all *.txt files) in this directory, see "Filter lists". Default is the
-         directory adblock in the static content, if it exists.
+         (all *.txt files) in this directory, see "Filter lists". Without this
+         option nothing is blocked.
 ```
 
 ### Filter lists
