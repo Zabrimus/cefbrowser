@@ -22,6 +22,8 @@
     const TIME_BASE = 10;       // added to the times VDR gets, they must not become negative (seconds)
     const NUDGE = 0.5;          // shorter seeks are attempts of the player to get over a stall (seconds)
     const RETRY_DELAY = 500;    // the transcoder buffer is full (ms)
+    const CACHE_SIZE = 64 * 1024 * 1024;    // fragments kept for a seek, all SourceBuffers together
+    const CACHE_GAP = 0.25;     // fragments closer than this follow each other (seconds)
 
     const log = (msg) => console.log('[mse] ' + msg);
 
@@ -169,6 +171,7 @@
             this.skip = 0;             // bytes until the next box
             this.data = null;          // the last segment as it has to be sent
             this.decodeTimes = [];     // the decode times in it: { pos, version, timescale }
+            this.boxes = [];           // the moov and moof boxes in it: { pos, span, tracks }, span is null for moov
         }
 
         // a new segment follows, the last one is incomplete
@@ -180,6 +183,7 @@
         parse(bytes) {
             let data = bytes;
             this.decodeTimes = [];
+            this.boxes = [];
             if (this.pending) {
                 data = new Uint8Array(this.pending.length + bytes.length);
                 data.set(this.pending, 0);
@@ -194,11 +198,14 @@
             const start = Math.min(this.skip, data.length);
             this.skip -= start;
 
-            const consumed = readBoxes(view, start, data.length, (type, s, e) => {
+            const consumed = readBoxes(view, start, data.length, (type, s, e, pos) => {
                 if (type === 'moov') {
                     this.parseInit(view, s, e);
+                    this.boxes.push({ pos, span: null, tracks: '' });
                 } else if (type === 'moof') {
+                    this.fragmentTracks = [];
                     const t = this.parseFragment(view, s, e);
+                    this.boxes.push({ pos, span: t || [NaN, NaN, NaN], tracks: this.fragmentTracks.join() });
                     if (t) {
                         span = span ? [Math.min(span[0], t[0]), Math.max(span[1], t[1]), span[2]] : t;
                     }
@@ -286,6 +293,7 @@
                 }
 
                 const flags = view.getUint32(tfhd[0]) & 0xFFFFFF;
+                this.fragmentTracks.push(view.getUint32(tfhd[0] + 4));
                 let track = this.tracks.get(view.getUint32(tfhd[0] + 4));
                 if (!track && this.tracks.size === 1) {
                     track = this.tracks.values().next().value;
@@ -346,6 +354,113 @@
         }
     }
 
+    // The fragments of a SourceBuffer. VDR gets the data only once, after a seek within the
+    // buffered data the player doesn't load it again (e.g. the loop of the YouTube Shorts).
+    class FragmentCache {
+        constructor() {
+            this.fragments = [];       // { start, end, pts, tracks, init, parts, size }, ordered by start
+            this.init = null;          // the current init segment: { parts, size }
+            this.current = null;       // the fragment or init segment the next data belongs to
+            this.size = 0;
+        }
+
+        clear() {
+            this.fragments = [];
+            this.current = null;
+            this.size = 0;
+        }
+
+        // the data as it is sent, with the boxes found in it
+        add(data, boxes, offset) {
+            const append = (from, to) => {
+                if (this.current && to > from) {
+                    this.current.parts.push(data.subarray(from, to));
+                    this.current.size += to - from;
+                    if (this.fragments.includes(this.current)) {
+                        this.size += to - from;
+                    }
+                }
+            };
+
+            append(0, boxes.length ? boxes[0].pos : data.length);
+            boxes.forEach((box, i) => {
+                if (!box.span) {
+                    this.current = this.init = { parts: [], size: 0 };
+                } else {
+                    this.current = {
+                        start: box.span[0] + offset, end: box.span[1] + offset, pts: box.span[2] + offset,
+                        tracks: box.tracks, init: this.init, parts: [], size: 0
+                    };
+                    if (this.current.end > this.current.start) {
+                        this._insert(this.current);
+                    }
+                }
+                append(box.pos, i + 1 < boxes.length ? boxes[i + 1].pos : data.length);
+            });
+        }
+
+        _insert(f) {
+            // the new fragment replaces the old ones, e.g. with another quality
+            this._drop((o) => (o.tracks === f.tracks || o.init !== f.init) &&
+                o.start >= f.start - 0.05 && o.start < f.end - 0.05);
+            let i = this.fragments.length;
+            while (i > 0 && this.fragments[i - 1].start > f.start) {
+                --i;
+            }
+            this.fragments.splice(i, 0, f);
+        }
+
+        _drop(condition) {
+            this.fragments = this.fragments.filter((f) => {
+                if (condition(f)) {
+                    this.size -= f.size;
+                    return false;
+                }
+                return true;
+            });
+        }
+
+        remove(start, end) {
+            this._drop((f) => f.start >= start - 0.05 && f.start < end);
+        }
+
+        // the fragments from this time on without a gap, null if the data is not here
+        from(time, incomplete) {
+            const first = this.fragments.findIndex((f) => f.end > time && f.start <= time + CACHE_GAP);
+            if (first < 0) {
+                return null;
+            }
+
+            const run = [];
+            let end = this.fragments[first].end;
+            for (let i = first; i < this.fragments.length && this.fragments[i].start <= end + CACHE_GAP; ++i) {
+                run.push(this.fragments[i]);
+                end = Math.max(end, this.fragments[i].end);
+            }
+
+            // the player goes on with the rest of the last fragment
+            return incomplete && run[run.length - 1] !== this.current ? null : run;
+        }
+
+        // the ranges up to the end of these fragments, the data behind a gap is dropped
+        keep(run) {
+            const last = this.fragments.indexOf(run[run.length - 1]);
+            const kept = new Set(this.fragments.slice(0, last + 1));
+            this._drop((f) => !kept.has(f));
+            return this.fragments.reduce((ranges, f) => addRange(ranges, f.start, f.end), []);
+        }
+    }
+
+    function joinParts(parts) {
+        const result = new Uint8Array(parts.reduce((size, p) => size + p.length, 0));
+        let pos = 0;
+        for (const p of parts) {
+            result.set(p, pos);
+            pos += p.length;
+        }
+        return result;
+    }
+
     // --- events ---------------------------------------------------------------------------
 
     function fire(target, type) {
@@ -382,6 +497,7 @@
             this._ranges = [];
             this._stale = false;       // the ranges are from before a seek, the data is gone
             this._times = new Mp4Times();
+            this._cache = new FragmentCache();
             this._updating = false;
             this._abortCount = 0;
             this._removed = false;
@@ -494,6 +610,8 @@
             const span = this._times.parse(bytes);
             const offset = span ? this._offsetOf(span) : 0;
             this._times.shift(offset + TIME_BASE);
+            this._cache.add(this._times.data, this._times.boxes, offset);
+            ms._limitCache();
             const abortCount = this._abortCount;
             const generation = ms._generation;
 
@@ -534,6 +652,7 @@
             this._ranges = before.length ? before : removeRange(this._ranges, 0, time + STALE_MARGIN);
             this._stale = true;
             this._times.reset();
+            this._cache.clear();
         }
 
         remove(start, end) {
@@ -545,6 +664,7 @@
             this._updating = true;
             fireAsync(this, 'updatestart');
             this._ranges = removeRange(this._ranges, start, end);
+            this._cache.remove(start, end);
 
             const abortCount = this._abortCount;
             setTimeout(() => {
@@ -562,6 +682,10 @@
                 throw new DOMException('SourceBuffer has been removed', 'InvalidStateError');
             }
 
+            // the rest of the last fragment won't follow
+            if (this._times.skip > 0) {
+                this._cache._drop((f) => f === this._cache.current);
+            }
             this._times.reset();
             if (this._mode === 'sequence') {
                 this._groupStart = this._groupEnd;
@@ -627,6 +751,7 @@
             this._time = 0;            // position until VDR reports one
             this._needBase = true;     // the first segment after start/seek gives the position
             this._vdrPaused = false;
+            this._replayed = false;    // VDR got the data of the last seek from the cache
 
             this.onsourceopen = null;
             this.onsourceended = null;
@@ -786,7 +911,7 @@
                     try {
                         const response = await fetch(location.origin + MSE_PATH + path, {
                             method: 'POST',
-                            body: bytes,
+                            body: typeof bytes === 'function' ? bytes() : bytes,
                             headers: { 'Content-Type': 'application/octet-stream' },
                             cache: 'no-store',
                             credentials: 'omit',
@@ -874,8 +999,55 @@
             }
         }
 
+        // drops the oldest fragments, the player seeks back at most to the last ones
+        _limitCache() {
+            let size = this._buffers.reduce((sum, sb) => sum + sb._cache.size, 0);
+            while (size > CACHE_SIZE) {
+                const caches = this._buffers.map((sb) => sb._cache).filter((c) => c.fragments.length);
+                const cache = caches.reduce((a, b) => b.fragments[0].start < a.fragments[0].start ? b : a);
+                const oldest = cache.fragments[0];
+                cache._drop((f) => f === oldest);
+                size -= oldest.size;
+            }
+        }
+
+        // Sends the buffered data from this time on again, like a browser which still has it.
+        // Returns false if it isn't complete: the player has to load it.
+        _replay(time) {
+            const runs = this._buffers.map((sb) => sb._cache.from(time, sb._times.skip > 0));
+            if (!runs.length || runs.some((run) => !run)) {
+                return false;
+            }
+
+            const end = this._bufferedEnd();
+            const list = [];
+            this._buffers.forEach((sb, i) => {
+                sb._ranges = sb._cache.keep(runs[i]);
+                sb._stale = false;
+                runs[i].forEach((f) => list.push({ sb, f }));
+            });
+            // both streams in the order of the time (stable: the fragments of a buffer keep theirs)
+            list.sort((a, b) => a.f.start - b.f.start);
+
+            const generation = this._generation;
+            const init = new Map();
+            for (const { sb, f } of list) {
+                const parts = f.init && init.get(sb) !== f.init ? f.init.parts.concat(f.parts) : f.parts.slice();
+                init.set(sb, f.init);
+                this._send('append/' + sb._index, () => joinParts(parts), generation);
+                this._segmentAppended(sb, f.pts);
+            }
+
+            // everything has been appended already, VDR has to report the end again
+            if (this._readyState === 'ended' && this._bufferedEnd() > end - 0.5) {
+                this._send('end', null, generation);
+            }
+            return true;
+        }
+
         _seek(time) {
             const video = this._video;
+            const previous = this._time;
             this._time = time;
 
             if (!this._started) {
@@ -887,6 +1059,7 @@
             const status = video._vdrStatus;
             const sb = this._positionBuffer();
             if (status && status.elapsed < 0 && sb && !sb._stale &&
+                (!this._replayed || Math.abs(time - previous) < NUDGE) &&
                 (sb._ranges.length === 0 || sb._ranges.some((r) => time >= r[0] - RANGE_GAP && time < r[1]))) {
                 return;
             }
@@ -898,13 +1071,8 @@
                 return;
             }
 
-            log('seek to ' + time);
-
             this._generation++;
             this._needBase = true;
-            for (const b of this._buffers) {
-                b._seekTo(time);
-            }
 
             video._vdrEnded = false;
             if (status) {
@@ -912,6 +1080,14 @@
             }
 
             this._send('reset', null, this._generation);
+
+            this._replayed = this._replay(time);
+            if (!this._replayed) {
+                for (const b of this._buffers) {
+                    b._seekTo(time);
+                }
+            }
+            log('seek to ' + time + (this._replayed ? ', the data is still buffered' : ''));
         }
 
         _close() {
@@ -931,6 +1107,7 @@
 
             for (const sb of this._buffers) {
                 sb._removed = true;
+                sb._cache.clear();
             }
             this._buffers = [];
             this._sourceBuffers._update([]);
