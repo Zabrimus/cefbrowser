@@ -16,6 +16,7 @@
 #include "apprequest.h"
 #include "drminterception.h"
 #include "primevideo.h"
+#include "youtube.h"
 #include "include/base/cef_callback.h"
 #include "include/wrapper/cef_closure_task.h"
 
@@ -161,8 +162,14 @@ bool BrowserClient::DoClose(CefRefPtr<CefBrowser> browser) {
         return false;
     }
 
-    INFO("The page wants to close the browser, load the blank page instead");
-    CefPostTask(TID_UI, base::BindOnce(&BrowserClient::loadUrl, CefRefPtr<BrowserClient>(this), browser, std::string(BLANK_PAGE)));
+    // YouTube does this with Back on its first page: return to the list of the applications
+    std::string url = BLANK_PAGE;
+    if (browser->GetMainFrame() && YouTube::IsPage(browser->GetMainFrame()->GetURL().ToString())) {
+        url = "http://" + bParam.browserIp + ":" + std::to_string(bParam.browserPort) + "/application/main/main.html";
+    }
+
+    INFO("The page wants to close the browser, load {} instead", url);
+    CefPostTask(TID_UI, base::BindOnce(&BrowserClient::loadUrl, CefRefPtr<BrowserClient>(this), browser, url));
     return true;
 }
 
@@ -417,13 +424,18 @@ CefRefPtr<CefResourceRequestHandler> BrowserClient::GetResourceRequestHandler(Ce
 
     // Prime Video: nothing to change, and the cookies of the account belong only into the browser
     bool mainNavigation = request->GetResourceType() == RT_MAIN_FRAME;
-    auto primeFrame = browser && !mainNavigation ? browser->GetMainFrame() : nullptr;
-    if (PrimeVideo::IsPage(mainNavigation ? url : primeFrame ? primeFrame->GetURL().ToString() : request_initiator.ToString())) {
+    auto mainFrame = browser && !mainNavigation ? browser->GetMainFrame() : nullptr;
+    if (PrimeVideo::IsPage(mainNavigation ? url : mainFrame ? mainFrame->GetURL().ToString() : request_initiator.ToString())) {
         // the player of the page can't show anything, neither a video nor a preview
         if (PrimeVideo::IsPlayerRequest(url)) {
             DEBUG("Prime Video: the player of the page asks for a video -> cancel");
             return new CancelRequest();
         }
+        return nullptr;
+    }
+
+    // YouTube: the same, only the transparent video of mse.js is delivered here
+    if (YouTube::IsPage(mainNavigation ? url : mainFrame ? mainFrame->GetURL().ToString() : "") && !startsWith(url, "http://localhost/movie/")) {
         return nullptr;
     }
 

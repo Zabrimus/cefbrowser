@@ -843,7 +843,9 @@
             window._vdrActiveMedia = this._statusFunction;
 
             // the transparent video
+            const wasPlaying = !video.paused;
             nativeSrc.set.call(video, url);
+            startPendingPlay(video, wasPlaying);
             window.start_video_quirk && window.start_video_quirk();
             window.promoteVideoSize && window.promoteVideoSize(video);
 
@@ -958,11 +960,54 @@
         return video._vdrMse && video._vdrMse._video === video ? video._vdrMse : null;
     }
 
+    // The player may call play() before the first segment (YouTube). The transparent video is
+    // a new source, the browser then cancels this play(): repeat it and keep its promise.
+    function startPendingPlay(video, wasPlaying) {
+        const pending = video._vdrMsePlay || [];
+        video._vdrMsePlay = null;
+        if (pending.length > 0 || (wasPlaying && video.paused)) {
+            HTMLMediaElement.prototype.play.call(video).then(
+                () => pending.forEach((p) => p.resolve()),
+                (e) => pending.forEach((p) => p.reject(e)));
+        }
+    }
+
+    function cancelPendingPlay(video) {
+        const pending = video._vdrMsePlay || [];
+        video._vdrMsePlay = null;
+        pending.forEach((p) => p.reject(new DOMException('The play() request was interrupted', 'AbortError')));
+    }
+
     function installElement(video) {
         if (video._vdrMseInstalled) {
             return;
         }
         video._vdrMseInstalled = true;
+
+        Object.defineProperty(video, 'play', {
+            configurable: true,
+            writable: true,
+            value: function () {
+                const ms = mediaSourceOf(video);
+                const result = HTMLMediaElement.prototype.play.call(video);
+                if (!ms || ms._started) {
+                    return result;
+                }
+                result.catch(() => {});
+                return new Promise((resolve, reject) => {
+                    (video._vdrMsePlay = video._vdrMsePlay || []).push({ resolve, reject });
+                });
+            }
+        });
+
+        Object.defineProperty(video, 'pause', {
+            configurable: true,
+            writable: true,
+            value: function () {
+                cancelPendingPlay(video);
+                return HTMLMediaElement.prototype.pause.call(video);
+            }
+        });
 
         // VDR plays in real time, only the rate 1 is possible
         if (window._vdrLimitPlaybackRate) {
@@ -1104,6 +1149,7 @@
         }
 
         log('detach');
+        cancelPendingPlay(video);
         const started = ms._started;
         video._vdrMse = null;
         video._vdrMseUrl = null;

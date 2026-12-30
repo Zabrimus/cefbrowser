@@ -23,6 +23,7 @@ using namespace ::common;
 
 #include <utility>
 #include "browserclient.h"
+#include "youtube.h"
 #include "v8handler.h"
 #include "tools.h"
 #include "keycodes.h"
@@ -171,6 +172,7 @@ void BrowserApp::OnContextInitialized() {
     extra_info->SetInt("LogLevel", logger->level());
     extra_info->SetInt("osdqoi", (int)bParameter.osdqoi);
     extra_info->SetBool("dirtyRecs", bParameter.use_dirty_recs);
+    extra_info->SetString("staticPath", bParameter.static_path);
 
     CefRefPtr<BrowserClient> client = new BrowserClient(false, bParameter);
     CefRefPtr<CefBrowser> browser = CefBrowserHost::CreateBrowserSync(window_info, client, "", browserSettings, extra_info, nullptr);
@@ -255,6 +257,7 @@ void BrowserApp::OnBrowserCreated(CefRefPtr<CefBrowser> browser, CefRefPtr<CefDi
     bParameter.vdrPort = extra_info->GetInt("vdrPort");
     bParameter.osdqoi = (image_type_enum)extra_info->GetInt("osdqoi");
     bParameter.use_dirty_recs = extra_info->GetBool("dirtyRecs");
+    bParameter.static_path = extra_info->GetString("staticPath");
 
     int logLevel = extra_info->GetInt("LogLevel");
     logger->set_level(static_cast<spdlog::level::level_enum>(logLevel));
@@ -330,6 +333,10 @@ void BrowserApp::OnContextCreated(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFr
 
     CefRefPtr<CefV8Value> playPrime = CefV8Value::CreateFunction("PlayPrime", handler);
     object->SetValue("cefPlayPrime", playPrime, V8_PROPERTY_ATTRIBUTE_NONE);
+
+    if (frame->IsMain() && YouTube::IsPage(frame->GetURL().ToString())) {
+        YouTube::AddScripts(context, bParameter.static_path);
+    }
 }
 
 void BrowserApp::OnContextReleased(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefRefPtr<CefV8Context> context) {

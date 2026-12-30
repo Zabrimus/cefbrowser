@@ -156,6 +156,11 @@ reboot
 
 - Choose a channel in VDR and goto Menu/Web. Wait or press directly the red button.
 
+## YouTube
+The application list contains YouTube: the website for TVs, controlled with the arrows, OK and
+Back. VDR plays the videos, remotetranscode is needed for this. Sign in with the phone, with the
+remote control or watch as guest. YouTube may ask guests to sign in before it plays a video.
+
 ## joyn
 DRM Videos will be played in Kodi, Non-DRM Videos in VDR as usual.
 (currently tested only in CoreELEC-22 with an odroid N2+)
