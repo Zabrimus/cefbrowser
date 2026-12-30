@@ -102,7 +102,19 @@ It's up to you to decide what you want to use and test ;)
          "Amazon VOD" in Kodi, signed in. The browser itself needs no account, but then
          it doesn't show personal lists. Buying, trailers and live channels aren't
          supported.
+-k / --adblock </path/to/directory> Blocks the requests which match the filter lists
+         (all *.txt files) in this directory, see "Filter lists". Default is the
+         directory adblock in the static content, if it exists.
 ```
+
+### Filter lists
+cefbrowser can block requests with filter lists in the syntax of EasyList and uBlock Origin. This needs
+[adblock-rust](https://github.com/brave/adblock-rust) with a C interface, in VDR*ELEC the package ```_adblock-rust```.
+The library is optional: ```meson setup``` uses it if pkg-config finds ```adblock```, otherwise cefbrowser is
+built without it. ```-Dadblock=enabled``` stops with an error if it is missing, ```-Dadblock=disabled``` never uses it.
+
+cefbrowser contains no lists. Copy them into the directory of ```--adblock``` and restart cefbrowser. Only requests
+are blocked, elements of the page are not hidden. The lists don't apply to Prime Video, Amazon and YouTube.
 
 ### Logging
 Log entries will be written to stdout/stderr.

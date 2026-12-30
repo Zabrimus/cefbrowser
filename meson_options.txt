@@ -9,3 +9,5 @@ option('staticdir', type : 'string', value : 'cefbrowser',
        description : 'Directory for the static content the browser writes to')
 option('release_dir', type : 'boolean', value : true,
        description : 'Install into the subdirectory Release of the build folder instead of the prefix')
+option('adblock', type : 'feature', value : 'auto',
+       description : 'Block requests with filter lists; auto uses adblock-rust only if it is installed')

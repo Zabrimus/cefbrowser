@@ -8,6 +8,7 @@
 #include "mini/ini.h"
 #include "database.h"
 #include "tools.h"
+#include "adblocker.h"
 
 const char kProcessType[] = "type";
 const char kRendererProcess[] = "renderer";
@@ -48,6 +49,7 @@ int remoteDebuggingPort = 0;
 bool measure = false;
 std::string joynCommand;
 std::string primeCommand;
+std::string adblockPath;
 
 bool ignoreCertificateErrors;
 
@@ -121,6 +123,7 @@ void parseCommandLine(int argc, char *argv[]) {
             { "measure",     no_argument,       nullptr, 'm' },
             { "joyncommand", required_argument, nullptr, 'j' },
             { "primecommand", required_argument, nullptr, 'v' },
+            { "adblock",     required_argument, nullptr, 'k' },
             { nullptr }
     };
 
@@ -137,7 +140,7 @@ void parseCommandLine(int argc, char *argv[]) {
     staticPath = getexepath();
     staticPath = staticPath.substr(0, staticPath.find_last_of('/'));
 
-    while ((c = getopt_long(argc, argv, "qc:l:z:fp:s:bu:d:a:r:mj:v:", long_options, &option_index)) != -1)
+    while ((c = getopt_long(argc, argv, "qc:l:z:fp:s:bu:d:a:r:mj:v:k:", long_options, &option_index)) != -1)
     {
         switch (c)
         {
@@ -223,6 +226,10 @@ void parseCommandLine(int argc, char *argv[]) {
 
             case 'v':
                 primeCommand = optarg;
+                break;
+
+            case 'k':
+                adblockPath = optarg;
                 break;
 
             case 'm':
@@ -503,6 +510,8 @@ int main(int argc, char *argv[]) {
 
     // Initialize CEF for the browser process. The first browser instance will be created in CefBrowserProcessHandler::OnContextInitialized() after CEF has been initialized.
     CefInitialize(main_args, settings, app, nullptr);
+
+    AdBlocker::Init(adblockPath, staticPath);
 
     struct sigaction sigIntHandler;
 

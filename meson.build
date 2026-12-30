@@ -109,6 +109,24 @@ cpr_dep = dependency('cpr')
 libidn2 = dependency('libidn2', required: true)
 
 #
+# adblock-rust (optional)
+#
+# Blocks requests with filter lists. Used only if it is installed: adblock.pc is found and
+# the library can really be linked. -Dadblock=enabled makes a missing library an error.
+adblock_opt = get_option('adblock')
+adblock_dep = dependency('adblock', method: 'pkg-config', required: adblock_opt)
+
+if adblock_dep.found() and not CXX.links('''#include <adblock.h>
+        int main() { adblock_engine_free(adblock_engine_new("", 0)); return 0; }''',
+        dependencies: adblock_dep, name: 'adblock-rust')
+    if adblock_opt.enabled()
+        error('adblock-rust has been found, but it is not usable')
+    endif
+    warning('adblock-rust has been found, but it is not usable: build without it')
+    adblock_dep = dependency('', required: false)
+endif
+
+#
 # Build browser
 #
 shared_libs = ['cef', 'z']
@@ -120,6 +138,10 @@ endforeach
 incdir = include_directories(['thrift-services/src-gen', 'thrift-services/src-client'])
 browser_compile_args = ['-DPHTTPLIB_ZLIB_SUPPORT', '-DCPPHTTPLIB_OPENSSL_SUPPORT']
 
+if adblock_dep.found()
+    browser_compile_args += '-DHAVE_ADBLOCK'
+endif
+
 if get_option('debug_thrift')
     browser_compile_args += '-DDEBUG_THRIFTCLIENT'
 endif
@@ -127,14 +149,14 @@ endif
 sources = ['cefbrowser', 'main.cpp', 'mainapp.cpp', 'logger.cpp',
            'browserclient.cpp', 'osdsender.cpp', 'browserserver.cpp', 'moviestream.cpp', 'mserequest.cpp', 'apprequest.cpp',
            'httpinterception.cpp', 'keycodes.cpp', 'trackinginterception.cpp', 'statichandler.cpp', 'jsinterception.cpp',
-           'v8handler.cpp', 'tools.cpp', 'database.cpp', 'xhrinterception.cpp', 'pagemodifier.cpp', 'baseinterception.cpp', 'drminterception.cpp', 'primevideo.cpp', 'youtube.cpp',
+           'v8handler.cpp', 'tools.cpp', 'database.cpp', 'xhrinterception.cpp', 'pagemodifier.cpp', 'baseinterception.cpp', 'drminterception.cpp', 'primevideo.cpp', 'youtube.cpp', 'adblocker.cpp',
            'thrift-services/src-client/VdrClient.cpp', 'thrift-services/src-client/TranscoderClient.cpp',
            'thrift-services/src-gen/CommonService.cpp', 'thrift-services/src-gen/common_types.cpp',
            'thrift-services/src-gen/CefBrowser.cpp', 'thrift-services/src-gen/cefbrowser_types.cpp',
            'thrift-services/src-gen/VdrPluginWeb.cpp', 'thrift-services/src-gen/pluginweb_types.cpp',
            'thrift-services/src-gen/RemoteTranscoder.cpp', 'thrift-services/src-gen/remotetranscoder_types.cpp']
 
-deps = [deps, mini_dep, cef_lib, spdlog_dep, sqlite3_dep, ssl_dep, crypto_dep, thrift_dep, curl_dep, cpr_dep, libidn2]
+deps = [deps, mini_dep, cef_lib, spdlog_dep, sqlite3_dep, ssl_dep, crypto_dep, thrift_dep, curl_dep, cpr_dep, libidn2, adblock_dep]
 
 # With release_dir (default), cefbrowser goes with its static content into
 # Release of the build folder, next to the CEF files of setup.sh, and runs from
@@ -178,3 +200,4 @@ foreach part : ['js', 'css', 'database', 'application', 'fonts']
     install_subdir('static-content' / part, install_dir : static_dir)
 endforeach
 
+summary({'adblock-rust': adblock_dep.found()}, section: 'Optional features', bool_yn: true)

@@ -17,6 +17,7 @@
 #include "drminterception.h"
 #include "primevideo.h"
 #include "youtube.h"
+#include "adblocker.h"
 #include "include/base/cef_callback.h"
 #include "include/wrapper/cef_closure_task.h"
 
@@ -441,6 +442,12 @@ CefRefPtr<CefResourceRequestHandler> BrowserClient::GetResourceRequestHandler(Ce
 
     if (url.find("amazon.de") != std::string::npos) {
         return nullptr;
+    }
+
+    /* filter lists, but not for the own files of the browser */
+    if (!startsWith(url, "http://localhost/") && !startsWith(url, browserUrl) &&
+        AdBlocker::IsBlocked(browser, request, request_initiator.ToString())) {
+        return new CancelRequest();
     }
 
     // let cef handle the whole URL loading. For HbbTV pages, this does not makes sense.
