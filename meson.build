@@ -181,7 +181,16 @@ else
     exe_rpath = cef_libdir
 endif
 
-exe = executable(sources,
+# the version for the message at the start, checked at every build
+version_h = vcs_tag(command : [files('version.sh')],
+                    input : configure_file(input : 'version.h.in', output : 'version.h.vcs',
+                                           configuration : {'PROJECT' : meson.project_name(),
+                                                            'VERSION' : meson.project_version(),
+                                                            'VCS_TAG' : '@VCS_TAG@'}),
+                    output : 'version.h',
+                    fallback : 'unknown commit')
+
+exe = executable(sources, version_h,
                  include_directories : incdir,
                  cpp_args : browser_compile_args,
                  install : true,

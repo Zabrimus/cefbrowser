@@ -5,6 +5,8 @@
 #include <cstdlib>
 #include "mainapp.h"
 #include "logger.h"
+#include "version.h"
+#include "include/cef_version.h"
 #include "mini/ini.h"
 #include "database.h"
 #include "tools.h"
@@ -370,6 +372,12 @@ int main(int argc, char *argv[]) {
     ignoreCertificateErrors = command_line->HasSwitch("ignore-certificate-errors");
 
     runSubProcess(main_args, new BrowserApp(bParameter));
+
+    // with every log level
+    auto level = logger->level();
+    logger->set_level(spdlog::level::info);
+    INFO("{}, CEF {}", VERSION_TEXT, CEF_VERSION);
+    logger->set_level(level);
 
     if (!readConfiguration(configFilename)) {
         return -1;
