@@ -92,6 +92,9 @@ It's up to you to decide what you want to use and test ;)
          config/joyn-kodi.py is the command for VDR*ELEC: it detaches the output
          device of VDR, plays the video in Kodi and returns to VDR when the video is
          stopped. The requirements are described in the script.
+         Kodi starts with its own small data directory /storage/.kodi-video to be faster:
+         no scan of the library, no updates and only the necessary add-ons. Install,
+         update and configure the add-ons in the normal Kodi, they are shared.
 -v / --primecommand </path/to/command> Plays the videos of Amazon Prime Video, an
          entry of the application list. The browser shows its website, controlled with
          the arrows, OK, Back and Play (plays the video of the page or the episode with
