@@ -46,6 +46,7 @@ LOCK = "/tmp/joyn-kodi.lock"
 KODI = ("127.0.0.1", 9090)
 NORMAL = "/storage/.kodi"           # the data of the normal Kodi
 SMALL = "/storage/.kodi-video"      # the data of the Kodi which only plays a video
+KODI_LOG = f"{NORMAL}/temp/kodi.log"    # KODI_TEMP is the same for both
 SYSTEM_ADDONS = "/usr/share/kodi/addons"
 AVMUTE = "/sys/class/amhdmitx/amhdmitx0/avmute"
 
@@ -64,9 +65,9 @@ DIALOGS = {10100, 10103, 10109, 10140, 10146, 10147, 10156, 12000, 12002}
 JOYN = r"a_[a-z0-9]+"
 PRIME = r"[A-Z0-9]{10}|[A-Z0-9]{26}|amzn1\.dv\.gti\.[0-9a-f-]{36}"
 
-# shared with the normal Kodi: Widevine, settings and accounts of the add-ons, keys, CEC
-SHARED = ("cdm", "userdata/addon_data", "userdata/keymaps", "userdata/peripheral_data",
-          "userdata/advancedsettings.xml", "userdata/playercorefactory.xml")
+# shared with the normal Kodi: Widevine, settings and accounts of the add-ons, keys
+SHARED = ("cdm", "userdata/addon_data", "userdata/keymaps", "userdata/advancedsettings.xml",
+          "userdata/playercorefactory.xml")
 
 # the settings which differ from the ones of the normal Kodi
 SETTINGS = {
@@ -81,6 +82,8 @@ SETTINGS = {
     "lookandfeel.startupaction": "0",
     "lookandfeel.startupwindow": "10000",
     "weather.addon": "",
+    "services.wsdiscovery": "false",        # it needs one second to stop
+    "services.zeroconf": "false",
 }
 
 START = time.monotonic()
@@ -247,6 +250,19 @@ def needed_addons(addon, found):
         needed_addons(needed.get("addon", ""), found)
 
 
+def small_devices():
+    """The settings of CEC and the keyboard: a copy, because Kodi writes them when it stops and may be
+    killed then"""
+    source, target = (f"{directory}/userdata/peripheral_data" for directory in (NORMAL, SMALL))
+    if os.path.islink(target):
+        os.unlink(target)
+    os.makedirs(target, exist_ok=True)
+    if os.path.isdir(source):
+        for name in os.listdir(source):
+            with open(f"{source}/{name}", "rb") as file:
+                write_file(f"{target}/{name}", file.read())
+
+
 def small_settings():
     """returns the language, too, it is an add-on"""
     path = f"{SMALL}/userdata/guisettings.xml"
@@ -341,6 +357,7 @@ def small_kodi(addon):
             os.makedirs(f"{SMALL}/{name}", exist_ok=True)
         for name in SHARED:
             link(f"{NORMAL}/{name}", f"{SMALL}/{name}")
+        small_devices()
         needed_addons(small_settings(), addons)
         small_addons(addons)
         enable_addons(addons)
@@ -366,6 +383,39 @@ def start_kodi(addon):
     finally:
         if small:
             run("systemctl", "unset-environment", "KODI_DATA")
+
+
+def stop_kodi():
+    """Kodi closes the player and the sound and saves everything within a second. Then it needs some more
+    seconds, e.g. for CEC: don't wait for them. The normal Kodi may do it in its own way."""
+    text = b""
+    file = None
+    try:
+        file = open(KODI_LOG, "rb")
+        text = file.read()
+    except OSError as error:
+        log(f"{KODI_LOG}: {error}")
+    small = f"special://home/ is mapped to: {SMALL}\n".encode() in text
+
+    try:
+        stop = subprocess.Popen(["systemctl", "stop", "kodi"], stdin=subprocess.DEVNULL)
+        text = b""
+        end = time.monotonic() + 60
+        while stop.poll() is None and time.monotonic() < end:
+            if small:
+                text += file.read()
+                if b"Application stopped" in text:
+                    small = False
+                    run("systemctl", "kill", "--signal=KILL", "kodi")
+            time.sleep(0.05)
+        # systemd calls it a failure
+        run("systemctl", "reset-failed", "kodi")
+    except OSError as error:
+        log(f"stop Kodi: {error}")
+    finally:
+        if file:
+            file.close()
+    log("Kodi has been stopped")
 
 
 def connect(screen):
@@ -499,7 +549,7 @@ def main():
         for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
             signal.signal(number, signal.SIG_IGN)
         screen.dark(restart=True)
-        run("systemctl", "stop", "kodi")
+        stop_kodi()
         run(CLEAR_OSD)
         run(switch, "attach")
         run(SVDRPSEND, "PLUG", "web", "SHOW")
