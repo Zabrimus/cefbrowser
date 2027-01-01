@@ -15,7 +15,8 @@ bool YouTube::IsPage(const std::string &url) {
 void YouTube::AddScripts(CefRefPtr<CefV8Context> context, const std::string &staticPath) {
     // The same order as in the HbbTV pages, see PageModifier. What is only for HbbTV is missing.
     static const char *scripts[] = { "mutation-summary.js", "init.js", "keyhandler.js", "html5video.js", "mse.js",
-                                     "video_quirks.js", "avcomponents.js", "videoobserver.js", "youtube.js" };
+                                     "video_quirks.js", "avcomponents.js", "videoobserver.js", "youtube.js",
+                                     "ytad.js" };
 
     CefRefPtr<CefV8Value> result;
     CefRefPtr<CefV8Exception> exception;
